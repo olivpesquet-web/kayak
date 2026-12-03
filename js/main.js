@@ -4,6 +4,7 @@ import { vent, mer, extremes, NOMS } from './meteo.js';
 import { cote, candidats, natureEau, tempsVoiture } from './osm.js';
 import { grille, propositions, trajet } from './route.js';
 import { evalue, meilleur, conditions, niveau, deJour, NIV, COUL } from './analyse.js';
+const suivi = t => { $('etat').textContent = t; };
 import { editeur } from './editeur.js';
 import { versGPX, envoyer } from './gpx.js';
 
@@ -104,7 +105,7 @@ async function chercheSpots(minutes) {
   const box = $('listeSpots'), R = { 20: 22, 40: 45, 60: 70 }[minutes];
   try {
     box.innerHTML = '<p class="aide">1/4 Recherche des cales, plages et parkings (OpenStreetMap)…</p>';
-    let cands = await candidats(S.home, R);
+    let cands = await candidats(S.home, R, t => { box.innerHTML = `<p class="aide">${esc(t)}</p>`; });
     cands = cands.filter(c => c.marche == null || c.marche <= 1000);
     const estime = c => distKm(S.home, c.p) * 1.3 / (distKm(S.home, c.p) < 15 ? 45 : 65) * 60;
     cands = cands.filter(c => estime(c) <= minutes * 1.3)
@@ -191,12 +192,14 @@ async function propose() {
     etat('Prévisions AROME…');
     const centre = S.mode === 'ab' ? [(S.A[0] + S.B[0]) / 2, (S.A[1] + S.B[1]) / 2] : S.A;
     await chargeMeteo(centre);
+    montreMeteo();
     props = [];
-    if (S.eau === 'mer') {
+    let pbCote = null;
+    if (S.eau === 'mer') try {
       etat('Trait de côte (OpenStreetMap)…');
       const dists = S.km ? [S.km] : [...new Set([lim().dmin, (lim().dmin + lim().dmax) / 2, lim().dmax].map(x => Math.round(x)))];
-      const demi = S.mode === 'ab' ? distKm(S.A, S.B) * 500 + 2000 : Math.min(12000, Math.max(...dists) * 500 + 1500);
-      D.cote = await cote(centre, demi / 1000 * 1.45);
+      const demi = S.mode === 'ab' ? distKm(S.A, S.B) * 500 + 2000 : Math.min(9000, Math.max(...dists) * 400 + 1500);
+      D.cote = await cote(centre, demi / 1000 * 1.2, suivi);
       etat('Calcul des itinéraires…');
       await new Promise(r => setTimeout(r, 30));
       D.G = grille(D.cote.ways, centre, demi);
@@ -211,11 +214,13 @@ async function propose() {
           }
         }
       }
-    } else { D.G = null; D.cote = null; }
+    } catch (e) { pbCote = e.message; D.G = null; D.cote = null; } else { D.G = null; D.cote = null; }
     if (!props.length) {
       etat('');
       $('propos').hidden = false;
-      $('listeProp').innerHTML = `<p class="aide">${S.eau === 'mer' ? 'Je n\'ai pas trouvé d\'itinéraire automatique ici.' : 'En rivière et sur lac, je ne trace pas encore automatiquement.'} Dessine ton parcours : touche « Dessiner », puis touche la carte point par point.</p>`;
+      const pourquoi = pbCote ? `Le trait de côte n'a pas pu être chargé : ${esc(pbCote)}. Les serveurs OpenStreetMap sont parfois saturés : réessaie dans quelques minutes.`
+        : S.eau === 'mer' ? 'Je n\'ai pas trouvé d\'itinéraire automatique ici.' : 'En rivière et sur lac, je ne trace pas encore automatiquement.';
+      $('listeProp').innerHTML = `<p class="aide">${pourquoi} En attendant, la météo est sur la carte, et tu peux dessiner ton parcours : touche « Dessiner », puis touche la carte point par point.</p>`;
       $('outils').hidden = false; modeEdition(true, true);
       if (S.mode === 'ab') ed.set([S.A, S.B]); else ed.set([S.A]);
       return;
@@ -230,8 +235,28 @@ async function propose() {
     afficheProps(0);
     choisitProp(0);
     etat('');
-  } catch (e) { etat(`Problème : ${e.message}`); }
-  $('bProp').disabled = false;
+  } catch (e) { etat(`Problème : ${e.message}`); } finally { $('bProp').disabled = false; }
+}
+// Météo à la mise à l'eau, affichée dès qu'elle arrive (même sans tracé)
+function montreMeteo() {
+  const l = lim(), dur = kmVise() / l.vit, hf = heureFixe();
+  let best = null;
+  for (const h0 of hf != null ? [hf] : [8, 9, 10, 11, 12, 13, 14, 15, 16, 17]) {
+    if (hf == null && (!deJour(D.met, S.A, h0) || !deJour(D.met, S.A, h0 + dur))) continue;
+    let max = 0;
+    for (let h = Math.floor(h0); h <= Math.min(23, Math.ceil(h0 + dur)); h++) max = Math.max(max, conditions(D.met, D.mar, h, null, l, S.A, null).ratio);
+    if (!best || max < best.max) best = { h0, max };
+  }
+  if (!best) return;
+  if (hf == null && D.hChoix == null) D.hChoix = best.h0;
+  const r = conditions(D.met, D.mar, Math.floor(best.h0), null, l, S.A, null), n = niveau(best.max);
+  $('synthese').hidden = false; $('synthese').className = `card verdict ${n}`;
+  $('synthese').innerHTML = `<p class="titre">${NIV[n]}</p><p>Conditions à la mise à l'eau pour ${hhmm(dur)} de navigation, départ ${hf == null ? 'conseillé ' : ''}à ${hTxt(best.h0)}.</p>
+    <div class="chiffres"><div><b>${fmt(r.v)} nd</b><span>vent ${r.dir != null ? cardDe(r.dir) : ''}, rafales ${fmt(r.raf)}</span></div>
+    <div><b>${r.vag != null ? fmt(r.vag, 1) + ' m' : '–'}</b><span>vagues</span></div><div><b>${fmt(r.nuage)} %</b><span>nuages</span></div></div>`;
+  $('barre').hidden = false; $('hSlide').min = 6; $('hSlide').max = 21; $('hSlide').value = best.h0;
+  map.setView(S.A, Math.max(map.getZoom(), 12));
+  meteoCarte(best.h0); liens();
 }
 function afficheProps(sel) {
   $('propos').hidden = false;

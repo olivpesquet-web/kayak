@@ -6,26 +6,41 @@ const SERVEURS = [
   'https://overpass.private.coffee/api/interpreter',
   'https://maps.mail.ru/osm/tools/overpass/api/interpreter'
 ];
-export async function overpass(q) {
+const pause = ms => new Promise(r => setTimeout(r, ms));
+// Interroge OpenStreetMap. Si un serveur est saturé (504, 429…), on réessaie puis on passe au suivant.
+export async function overpass(q, suivi = () => {}) {
   let err;
   for (const u of SERVEURS) {
-    try {
-      const r = await fetch(u, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
-      if (!r.ok) throw new Error(`serveur ${r.status}`);
-      return await r.json();
-    } catch (e) { err = e; }
+    for (let essai = 0; essai < 2; essai++) {
+      const ctl = new AbortController(), minuteur = setTimeout(() => ctl.abort(), 45000);
+      try {
+        const r = await fetch(u, { method: 'POST', body: 'data=' + encodeURIComponent(q), signal: ctl.signal,
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+        if (!r.ok) throw new Error(`erreur ${r.status}`);
+        const txt = await r.text();
+        if (txt[0] !== '{') throw new Error('réponse illisible');
+        return JSON.parse(txt);
+      } catch (e) {
+        err = e.name === 'AbortError' ? new Error('trop lent') : e;
+        if (!/(429|502|503|504|trop lent)/.test(err.message)) break; // autre problème : serveur suivant
+        suivi(`OpenStreetMap saturé, nouvel essai…`); await pause(2500);
+      } finally { clearTimeout(minuteur); }
+    }
   }
   throw new Error(`OpenStreetMap ne répond pas (${err?.message || 'réseau'})`);
 }
+const boite = (c, rKm) => { const dLat = rKm / 110.54, dLon = rKm / (111.32 * Math.cos(c[0] * Math.PI / 180)); return `${(c[0] - dLat).toFixed(4)},${(c[1] - dLon).toFixed(4)},${(c[0] + dLat).toFixed(4)},${(c[1] + dLon).toFixed(4)}`; };
 
 // Trait de côte autour d'un point (rayon en km) et noms des îles
-export async function cote(c, rKm) {
-  const R = Math.round(rKm * 1000);
-  const j = await overpass(`[out:json][timeout:60];(way["natural"="coastline"](around:${R},${c[0]},${c[1]});)->.w;.w out geom;` +
-    `nwr["place"~"^(island|islet)$"]["name"](around:${R},${c[0]},${c[1]});out center tags;` +
-    `nwr["natural"="beach"](around:${R},${c[0]},${c[1]});out center tags;`);
+export async function cote(c, rKm, suivi) {
+  const b = boite(c, rKm);
+  // 1. Le trait de côte seul (indispensable), dans un rectangle : c'est la requête la plus rapide
+  const j = await overpass(`[out:json][timeout:50];way["natural"="coastline"](${b});out geom;`, suivi);
+  // 2. Noms des îles et plages (facultatif : si ça échoue, on s'en passe)
+  let j2 = { elements: [] };
+  try { j2 = await overpass(`[out:json][timeout:25];(nwr["place"~"^(island|islet)$"]["name"](${b});nwr["natural"="beach"](${b}););out center tags;`, suivi); } catch { /* facultatif */ }
   const ways = [], iles = [], plages = [];
-  for (const e of j.elements) {
+  for (const e of [...j.elements, ...j2.elements]) {
     if (e.type === 'way' && e.geometry && e.tags?.natural === 'coastline') {
       ways.push({ id: e.id, pts: e.geometry.map(g => [g.lat, g.lon]), closed: e.nodes[0] === e.nodes[e.nodes.length - 1] });
     } else {
@@ -38,10 +53,10 @@ export async function cote(c, rKm) {
 }
 
 // Mises à l'eau possibles autour de la maison : cales, points canoë, plages
-export async function candidats(home, rKm) {
+export async function candidats(home, rKm, suivi) {
   const R = Math.round(rKm * 1000), a = `(around:${R},${home[0]},${home[1]})`;
   const j = await overpass(`[out:json][timeout:120];(nwr["leisure"="slipway"]${a};nwr["canoe"="put_in"]${a};nwr["natural"="beach"]["name"]${a};)->.c;` +
-    `.c out center tags;nwr["amenity"="parking"](around.c:800);out center;`);
+    `.c out center tags;nwr["amenity"="parking"](around.c:800);out center;`, suivi);
   const pts = [], parkings = [];
   for (const e of j.elements) {
     const p = e.center ? [e.center.lat, e.center.lon] : [e.lat, e.lon];
@@ -73,7 +88,7 @@ export async function natureEau(liste) {
   const sel = ['node', 'way', 'relation'].filter(t => ids(t)).map(t => `${t}(id:${ids(t)});`).join('');
   const j = await overpass(`[out:json][timeout:90];(${sel})->.c;foreach.c->.p(.p out ids;` +
     `way(around.p:400)["natural"="coastline"];out count;way(around.p:250)["waterway"~"^(river|canal)$"];out count;` +
-    `nwr(around.p:250)["natural"="water"];out count;);`);
+    `nwr(around.p:250)["natural"="water"];out count;);`, () => {});
   let cur = null, k = 0;
   const par = new Map(liste.map(c => [`${c.osmType}/${c.id}`, c]));
   for (const e of j.elements) {
