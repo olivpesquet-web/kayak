@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=10">
 <script>
   // Si quelque chose bloque, on l'affiche en haut de la page au lieu de rester muet
   window.__erreur = function (m) {
@@ -36,6 +36,7 @@
 
 <div id="carte"></div>
 <div class="barre" id="barre" hidden>
+  <p class="bandeau" id="bandeau" hidden></p>
   <label class="heure"><span id="hLabel">10:00</span>
     <input type="range" id="hSlide" min="6" max="21" step="0.25" value="10" aria-label="Heure affichée sur la carte">
   </label>
@@ -90,7 +91,7 @@
         <label>Vent moyen max (nœuds)<input type="number" id="lVent" min="0" step="1"></label>
         <label>Rafales max (nœuds)<input type="number" id="lRaf" min="0" step="1"></label>
         <label>Vagues max (m)<input type="number" id="lVag" min="0" step="0.1"></label>
-        <label>Vitesse moyenne (km/h)<input type="number" id="lVit" min="1" step="0.5"></label>
+        <label>Vitesse sans vent (km/h)<input type="number" id="lVit" min="1" step="0.5"></label>
         <label>Distance mini (km)<input type="number" id="lDmin" min="0" step="1"></label>
         <label>Distance maxi (km)<input type="number" id="lDmax" min="0" step="1"></label>
       </div>
@@ -127,7 +128,7 @@
 </main>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script type="module" src="js/main.js?v=9"></script>
+<script type="module" src="js/main.js?v=10"></script>
 <script nomodule>window.__erreur('ce navigateur est trop ancien pour l\'application. Mets à jour ton téléphone ou essaie Chrome.');</script>
 <script>setTimeout(function () { if (!window.__pret) window.__erreur('l\'application ne s\'est pas lancée'); }, 8000);</script>
 </body>

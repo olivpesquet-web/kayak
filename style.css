@@ -20,6 +20,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Overpass,syste
 .heure{display:flex;align-items:center;gap:12px;font-weight:800;font-size:20px;margin:0;color:var(--ink)}
 .heure span{white-space:nowrap;min-width:3.2em}
 .heure input{flex:1;accent-color:var(--route);min-height:36px;margin:0;padding:0;border:0;background:none}
+.bandeau{margin:0 0 6px;font-size:17px;line-height:1.35}.bandeau b{white-space:nowrap}.bandeau .sep{margin:0 6px;color:var(--mute)}.bandeau small{display:block;font-size:13px;color:var(--mute)}
 .legende{margin:2px 0 0;font-size:13px;color:var(--mute)}
 main{max-width:760px;margin:0 auto;padding:14px 12px 40px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:0 0 14px}

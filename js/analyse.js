@@ -1,5 +1,5 @@
 // Analyse d'un tracé : pour chaque morceau, l'heure de passage et les conditions rencontrées
-import { distKm, cap, diff, soleil, decale } from './util.js';
+import { distKm, cap, diff, soleil, decale, RAD } from './util.js';
 
 // Conditions à une heure donnée (index dans la journée), pour un cap donné
 export function conditions(met, mar, h, capH, lim, lieu, G) {
@@ -22,8 +22,29 @@ export function conditions(met, mar, h, capH, lim, lieu, G) {
   return r;
 }
 
+// Vitesse sur le fond (km/h) selon le vent et le courant. Modèle simplifié, calé sur les repères publiés :
+// - vent de face de 15 nœuds : environ 1 nœud perdu en kayak rigide, environ le double en gonflable ou paddle
+//   (prise au vent plus forte) ; au-delà de 20 nœuds on n'avance presque plus ;
+// - vent arrière : petit gain, plafonné à 1 km/h ; vent de travers : léger ralentissement (cap à tenir) ;
+// - courant : s'ajoute ou se retranche directement (composante dans l'axe de la route).
+// Scénarios : « rapide » (en forme, moins sensible au vent) et « lent » (prudent, avec une part des rafales).
+const SC = { rapide: { k: 0.75, db: 0.4, raf: 0 }, moyen: { k: 1, db: 0, raf: 0 }, lent: { k: 1.25, db: -0.3, raf: 0.3 } };
+export function vitesse(base, r, capH, sc = 'moyen') {
+  const o = SC[sc], C = 0.009 * o.k; // km/h perdus par nœud² de vent de face
+  let s = base + o.db;
+  if (r.v != null && r.dir != null) {
+    const v = r.v + o.raf * Math.max(0, (r.raf ?? r.v) - r.v) * (r.abri ? 0.5 : 1);
+    const ang = diff(capH, r.dir + 180) * RAD, axial = v * Math.cos(ang), trav = v * Math.sin(ang);
+    if (axial < 0) s -= C * axial * axial * (r.abri ? 0.6 : 1); else s += Math.min(1, 0.4 * C * axial * axial);
+    s -= 0.2 * C * trav * trav;
+  }
+  s = Math.max(0.8, s);
+  if (r.cv != null && r.cd != null) s += r.cv * Math.cos(diff(capH, r.cd) * RAD);
+  return Math.max(0.5, s);
+}
+
 // Évalue tout le tracé pour un départ à l'heure hDep (nombre d'heures décimal depuis minuit)
-export function evalue(pts, hDep, met, mar, lim, G) {
+export function evalue(pts, hDep, met, mar, lim, G, sc = 'moyen') {
   const morceaux = []; let t = hDep, km = 0, p = 0, max = 0;
   const tot = { km: 0, dos: 0, face: 0, travers: 0, abri: 0, sol: 0, contre: 0, porteur: 0, faceAbri: 0 };
   for (let i = 0; i < pts.length - 1; i++) {
@@ -32,13 +53,15 @@ export function evalue(pts, hDep, met, mar, lim, G) {
     const tMid = t + L / lim.vit / 2, h = Math.floor(tMid);
     if (h >= met.v.length || met.v[h] == null) return null;
     const r = conditions(met, mar, h, c, lim, mid, G);
-    morceaux.push({ a: pts[i], b: pts[i + 1], km: L, cap: c, t, debutKm: km, ...r });
+    const vit = vitesse(lim.vit, r, c, sc), dt = L / vit;
+    if (t + dt > met.v.length) return null;
+    morceaux.push({ a: pts[i], b: pts[i + 1], km: L, cap: c, t, dt, vit, debutKm: km, ...r });
     tot.km += L; tot[r.vent || 'travers'] += L; if (r.abri) tot.abri += L; if (r.solFace) tot.sol += L;
     if (r.cour) tot[r.cour] += L; if (r.vent === 'face' && r.abri) tot.faceAbri += L;
     max = Math.max(max, r.ratio);
     p += L * (r.ratio ** 2 * 3 + (r.vent === 'face' ? (r.v || 0) / (r.abri ? 16 : 8) : 0) - (r.vent === 'dos' ? 0.3 : 0) +
       (r.cour === 'contre' ? 1.2 : 0) - (r.cour === 'porteur' ? 0.4 : 0) + r.solGene * 0.6 + (r.pluie > 0.5 ? 0.5 : 0));
-    t += L / lim.vit; km += L;
+    t += dt; km += L;
   }
   if (!morceaux.length) return null;
   return { morceaux, km, hDep, hFin: t, p: p / Math.max(1, km) + (max > 1 ? 50 : 0), max, tot };

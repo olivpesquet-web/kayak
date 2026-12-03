@@ -377,7 +377,7 @@ function analyse() {
   $('synthese').hidden = false;
   $('synthese').className = `card verdict ${n}`;
   $('synthese').innerHTML = `<p class="titre">${NIV[n]}</p>
-    <p>${esc(S.nom)} · ${fmt(e.km, 1)} km · départ ${hTxt(e.hDep)}, retour vers ${hTxt(e.hFin)} (${hhmm(e.hFin - e.hDep)} à ${l.vit} km/h, sans les pauses)</p>
+    <p>${esc(S.nom)} · ${fmt(e.km, 1)} km · départ ${hTxt(e.hDep)}, retour vers ${hTxt(e.hFin)} (${hhmm(e.hFin - e.hDep)} de navigation, sans les pauses)</p>
     <p class="conseil">${conseil}</p>
     <div class="chiffres">
       <div><b>${fmt(Math.min(...vs))}–${fmt(Math.max(...vs))} nd</b><span>vent ${e.morceaux[0].dir != null ? cardDe(e.morceaux[0].dir) : ''}, rafales ${fmt(Math.max(...rs))}</span></div>
@@ -389,6 +389,7 @@ function analyse() {
     ${suggestion}
     ${best.length ? `<p class="groupe">Meilleurs départs</p>${best.map(o => `<button class="choix" data-h="${o.hDep}" data-inv="${o.inverse}"><b>${hTxt(o.hDep)}${o.inverse ? ' · autre sens' : ''}</b><span class="tag ${niveau(o.max)}">${NIV[niveau(o.max)]}</span></button>`).join('')}` : ''}`;
   $('infoTrace').textContent = `${fmt(e.km, 1)} km${S.ar ? ' aller-retour' : ''} · ${ed.pts.length} points à déplacer`;
+  bandeau(pts, e);
   tables(e);
   // Curseur d'heure
   $('barre').hidden = false;
@@ -405,6 +406,19 @@ $('synthese').addEventListener('click', ev => {
   if (heureFixe() != null) $('heure').value = hTxt(+b.dataset.h); else D.hChoix = +b.dataset.h;
   majAuto(); S.trace = ed.pts; garde(); analyse();
 });
+
+// Bandeau sous la carte : distance et fourchette de durée selon la météo
+function bandeau(pts, e) {
+  const l = lim(), r = evalue(pts, e.hDep, D.met, D.mar, l, D.G, 'rapide'), p = evalue(pts, e.hDep, D.met, D.mar, l, D.G, 'lent');
+  const calme = e.km / l.vit, dMin = r ? r.hFin - e.hDep : null, dMax = p ? p.hFin - e.hDep : null;
+  const ecart = (e.hFin - e.hDep) - calme;
+  const effet = Math.abs(ecart) < 5 / 60 ? 'la météo change peu la durée'
+    : ecart > 0 ? `vent et courant ajoutent environ ${hhmm(ecart)}` : `vent et courant font gagner environ ${hhmm(-ecart)}`;
+  $('bandeau').hidden = false;
+  $('bandeau').innerHTML = `<b>${fmt(e.km, 1)} km</b><span class="sep">·</span><b>${dMin != null ? hhmm(dMin) : '?'} à ${dMax != null ? hhmm(dMax) : 'plus de ' + hhmm(24 - e.hDep)}</b> de navigation
+    <span class="sep">·</span>retour ${hTxt(e.hFin)}${p ? ' (au plus tard ' + hTxt(p.hFin) + ')' : ''}
+    <small>${hhmm(calme)} par mer calme à ${fmt(l.vit, 1)} km/h ; ${effet}. Pauses non comprises.</small>`;
+}
 
 // Tracé coloré selon les conditions, avec des flèches de sens
 function dessineTrace() {
@@ -456,9 +470,9 @@ function meteoCarte(h) {
   // Bateau : où tu es à cette heure-là
   const e = D.res;
   if (e) {
-    const m = e.morceaux.find(x => h >= x.t && h < x.t + x.km / l.vit) || (h >= e.hFin ? e.morceaux[e.morceaux.length - 1] : null);
+    const m = e.morceaux.find(x => h >= x.t && h < x.t + x.dt) || (h >= e.hFin ? e.morceaux[e.morceaux.length - 1] : null);
     if (m) {
-      const f = Math.max(0, Math.min(1, (h - m.t) / (m.km / l.vit)));
+      const f = Math.max(0, Math.min(1, (h - m.t) / m.dt));
       const p = [m.a[0] + (m.b[0] - m.a[0]) * f, m.a[1] + (m.b[1] - m.a[1]) * f];
       L.circleMarker(p, { radius: 9, color: '#fff', weight: 3, fillColor: '#d6127e', fillOpacity: 1, interactive: false }).addTo(cMeteo);
     }
