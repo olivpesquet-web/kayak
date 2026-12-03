@@ -116,6 +116,7 @@ $('geo').addEventListener('click', () => {
 const COUL_OPT = ['#d6127e', '#1b6fa8', '#7a4fc4'];
 const cOpts = L.layerGroup().addTo(map);
 let OPT = { ch: null, liste: [], choisie: null, cle: '' };
+window.__opt = OPT; // pour les tests
 const ctxOptions = () => ({ home: S.home, minutes: +S.rayon, jour: $('jour').value, lim: lim(), mode: S.mode, km: S.mode === 'ab' ? null : S.km, hFixe: heureFixe(),
   passages: auto => [...PASS.man, ...auto.filter(a => !PASS.man.some(m => proche(m, a)) && !PASS.masques.some(m => proche(m, a, 0.3)))] });
 $('bOptions').addEventListener('click', () => lanceOptions(false));
@@ -131,10 +132,26 @@ async function lanceOptions(autres) {
   try {
     const n = await OPT.ch.suivantes(3, o => { o.num = OPT.liste.length + 1; OPT.liste.push(o); afficheCmp(true); dessineOpts(); });
     etat(n ? '' : OPT.liste.length ? '' : 'Pas d\'autre option trouvée dans ce rayon. Essaie plus loin ou un autre jour.');
+    if (OPT.liste.length) meteoZone();
     if (!OPT.liste.length) $('tCmp').innerHTML = '<tbody><tr><td>Aucune option trouvée : pas de mise à l\'eau avec parking repérée, ou pas de côte à portée. Essaie un rayon plus grand.</td></tr></tbody>';
     afficheCmp(false);
   } catch (e) { etat(`Recherche impossible : ${e.message}`); }
   finally { $('bOptions').disabled = $('bAutres').disabled = false; }
+}
+function fleches(pts, col) {
+  const L0 = longueurKm(pts), pas = Math.max(0.6, Math.min(1.5, L0 / 3)), out = [];
+  let acc = pas / 2;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const l = distKm(pts[i], pts[i + 1]);
+    while (acc <= l && l > 0) {
+      const f = acc / l, p = [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * f, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f];
+      out.push(L.marker(p, { interactive: false, icon: L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9],
+        html: `<svg width="18" height="18" viewBox="-9 -9 18 18" style="transform:rotate(${cap(pts[i], pts[i + 1])}deg)"><path d="M0 -7 L6 6 L0 2.5 L-6 6Z" fill="${col}" stroke="#fff" stroke-width="1.5"/></svg>` }) }));
+      acc += pas;
+    }
+    acc -= l;
+  }
+  return out;
 }
 function dessineOpts() {
   cOpts.clearLayers();
@@ -144,11 +161,13 @@ function dessineOpts() {
     const faible = OPT.choisie != null;
     L.polyline(pts, { color: '#fff', weight: faible ? 5 : 8, opacity: 0.9 }).addTo(cOpts);
     L.polyline(pts, { color: col, weight: faible ? 3 : 5, opacity: faible ? 0.6 : 1 }).on('click', () => choisitOption(i)).addTo(cOpts);
-    L.marker(o.lance.p, { icon: L.divIcon({ className: '', iconSize: [26, 26], iconAnchor: [13, 13], html: `<div class="num" style="background:${col}">${o.num}</div>` }), title: o.nomZone })
+    L.marker(o.lance.p, { icon: L.divIcon({ className: '', iconSize: [26, 26], iconAnchor: [13, 13], html: `<div class="num" style="background:${col}">${o.num}</div>` }), title: o.nomZone, zIndexOffset: 1000 })
       .on('click', () => choisitOption(i)).addTo(cOpts);
     if (S.home) L.polyline([S.home, o.lance.p], { color: col, weight: 2, dashArray: '4 6', opacity: 0.7, interactive: false }).addTo(cOpts);
+    // Flèches de sens : sur l'aller (et tout le tour pour une boucle), environ une par kilomètre, au moins deux
+    if (!faible) fleches(o.pts, col).forEach(m => m.addTo(cOpts));
   });
-  if (OPT.choisie == null && OPT.liste.length) map.fitBounds(L.latLngBounds([S.home, ...OPT.liste.flatMap(o => o.pts)]).pad(0.12), { animate: false });
+  if (OPT.choisie == null && OPT.liste.length) map.fitBounds(L.latLngBounds([S.home, ...OPT.liste.flatMap(o => o.pts)]).pad(0.06), { animate: false });
 }
 // Tableau : une colonne par option, une ligne par critère ; la meilleure case de chaque ligne en vert
 function afficheCmp(enCours) {
@@ -181,7 +200,7 @@ function afficheCmp(enCours) {
 $('tCmp').addEventListener('click', e => { const b = e.target.closest('button[data-i]'); if (b) choisitOption(+b.dataset.i); });
 async function choisitOption(i) {
   const o = OPT.liste[i]; if (!o) return;
-  OPT.choisie = i; afficheCmp(false); dessineOpts();
+  OPT.choisie = i; afficheCmp(false); dessineOpts(); cZone.clearLayers();
   S.mode = o.arrivee ? 'ab' : 'ar'; peintMode(); $('kmBox').hidden = S.mode === 'ab';
   S.A = o.lance.p; S.B = o.arrivee ? o.arrivee.p : null; S.nom = `${o.nomZone} · ${o.nom}`;
   D.G = o.G; D.cote = { plages: o.z.plages, iles: o.z.iles, ways: [] };
@@ -550,7 +569,53 @@ function dessineTrace() {
 }
 
 // ---------- Météo sur la carte, à l'heure choisie ----------
-$('hSlide').addEventListener('input', e => meteoCarte(+e.target.value));
+$('hSlide').addEventListener('input', e => (OPT.choisie == null && Z.pts.length ? dessineZone : meteoCarte)(+e.target.value));
+
+// ---------- Météo de la zone (écran de comparaison) : état de mer surtout, vent et courant ----------
+const cZone = L.layerGroup().addTo(map), Z = { pts: [], met: [], mar: [] };
+async function meteoZone() {
+  // Une dizaine de points de côte bien répartis : ceux des options, puis les autres bouts de côte étudiés
+  // espacement selon la taille de la zone affichée, pour rester lisible
+  const B = L.latLngBounds([S.home, ...OPT.liste.flatMap(o => o.pts)]), diag = distKm([B.getSouth(), B.getWest()], [B.getNorth(), B.getEast()]);
+  const ecart = Math.max(3, diag / 3), pts = [];
+  for (const p of [...OPT.liste.map(o => o.c), ...(OPT.ch?.points || [])]) {
+    if (pts.length >= 9) break;
+    if (B.pad(0.15).contains(p) && !pts.some(q => distKm(q, p) < ecart)) pts.push(p);
+  }
+  const jour = $('jour').value;
+  try {
+    const met = [], mar = [];
+    for (let k = 0; k < pts.length; k += 30) {
+      const lot = pts.slice(k, k + 30);
+      met.push(...await vent(lot, jour));
+      try { mar.push(...await mer(lot, jour)); } catch { mar.push(...lot.map(() => null)); }
+    }
+    Object.assign(Z, { pts, met, mar });
+  } catch { Z.pts = []; return; }
+  if (OPT.choisie != null) return;
+  const h0 = OPT.liste[0]?.best.hDep ?? 12;
+  $('barre').hidden = false; $('bandeau').hidden = true;
+  $('hSlide').min = 7; $('hSlide').max = 20; $('hSlide').value = h0;
+  dessineZone(h0);
+}
+function dessineZone(h) {
+  cZone.clearLayers(); cMeteo.clearLayers();
+  $('hLabel').textContent = hTxt(h);
+  const hi = Math.min(23, Math.floor(h)), l = lim();
+  let vagMax = null, vMax = null;
+  Z.pts.forEach((p, k) => {
+    const m = Z.met[k], s = Z.mar[k];
+    const v = m?.v[hi], d = m?.dir[hi], raf = m?.raf[hi], vag = s?.vag?.[hi], cv = s?.cv?.[hi], cd = s?.cd?.[hi];
+    if (vag != null) vagMax = Math.max(vagMax ?? 0, vag); if (v != null) vMax = Math.max(vMax ?? 0, v);
+    const cVag = vag == null ? '#4d6470' : COUL[niveau(vag / l.vag)], cVent = v == null ? '#4d6470' : COUL[niveau(Math.max(v / l.vent, (raf ?? 0) / l.raf))];
+    const fl = (deg, col, t) => `<svg width="${2 * t + 4}" height="${2 * t + 4}" viewBox="${-t - 2} ${-t - 2} ${2 * t + 4} ${2 * t + 4}" style="transform:rotate(${deg}deg)"><path d="M0 -${t} L${t * 0.55} ${t * 0.6} L0 ${t * 0.2} L-${t * 0.55} ${t * 0.6}Z" fill="${col}" stroke="#fff" stroke-width="1.5"/></svg>`;
+    L.marker(p, { interactive: false, icon: L.divIcon({ className: '', iconSize: [96, 60], iconAnchor: [48, 30], html: `<div class="zm">
+      ${vag != null ? `<span class="zvag" style="background:${cVag}">${vag < 0.15 ? 'plate' : fmt(vag, 1) + ' m'}</span>` : ''}
+      <span class="zligne">${v != null && d != null ? `${fl(d + 180, cVent, 9)}<b style="color:${cVent}">${fmt(v)}</b>` : ''}${cv != null && cv >= 0.5 && cd != null ? `${fl(cd, '#1b6fa8', 7)}<b style="color:#1b6fa8">${fmt(cv / 1.852, 1)}</b>` : ''}</span></div>` }) }).addTo(cZone);
+  });
+  dessinePassages(h);
+  $('legende').innerHTML = `Sur la zone à ${hTxt(h)} : ${vagMax != null ? `vagues jusqu'à <b>${fmt(vagMax, 1)} m</b> · ` : ''}${vMax != null ? `vent jusqu'à <b>${fmt(vMax)} nd</b> · ` : ''}<span class="zvag" style="background:${COUL.ok}">vagues</span> étiquette colorée selon tes limites, flèche colorée : vent (nœuds), flèche bleue : courant (nœuds).`;
+}
 const fleche = (deg, col, taille, txt) => L.divIcon({ className: '', iconSize: [44, 52], iconAnchor: [22, 22],
   html: `<div class="wx"><svg width="44" height="44" viewBox="-22 -22 44 44" style="transform:rotate(${deg}deg)"><path d="M0 -${taille} L${taille * 0.55} ${taille * 0.35} L0 ${taille * 0.1} L-${taille * 0.55} ${taille * 0.35}Z" fill="${col}" stroke="#fff" stroke-width="1.5"/></svg><div>${txt}</div></div>` });
 let soleilM = null, solH = null;

@@ -259,7 +259,9 @@ export function chercheur(ctx, suivi) {
       }
       return trouvees;
     },
-    get restantes() { return zones ? zones.length - k : null; }
+    get restantes() { return zones ? zones.length - k : null; },
+    // Points de côte étudiés (pour la carte météo de la zone)
+    get points() { return (zones || []).map(z => z.p); }
   };
 }
 
