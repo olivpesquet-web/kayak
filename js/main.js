@@ -16,7 +16,7 @@ const st = load('kayak.v2', {});
 const S = {
   profil: st.profil || 'famille', eau: st.eau || 'mer', mode: st.mode || 'ar', placer: st.home ? 'A' : 'home',
   home: st.home || null, A: st.A || null, B: st.B || null, km: st.km || null, trace: st.trace || null, nom: st.nom || 'Ma sortie',
-  rayon: null, view: st.view || [47.2, -1.5, 6], lim: load('kayak.limites', structuredClone(DEF))
+  rayon: null, view: st.view || [47.2, -1.5, 6], lim: load('kayak.limites', JSON.parse(JSON.stringify(DEF)))
 };
 const garde = () => save('kayak.v2', { profil: S.profil, eau: S.eau, mode: S.mode, home: S.home, A: S.A, B: S.B, km: S.km, trace: S.trace, nom: S.nom, view: S.view });
 const lim = () => S.lim[S.profil];
@@ -39,7 +39,7 @@ function montreLim() {
 for (const [id, k] of Object.entries(LIM)) $(id).addEventListener('change', e => {
   const v = parseFloat(e.target.value); if (!isNaN(v)) { lim()[k] = v; save('kayak.limites', S.lim); reanalyse(); }
 });
-$('resetLim').addEventListener('click', () => { S.lim[S.profil] = structuredClone(DEF[S.profil]); save('kayak.limites', S.lim); montreLim(); reanalyse(); });
+$('resetLim').addEventListener('click', () => { S.lim[S.profil] = JSON.parse(JSON.stringify(DEF[S.profil])); save('kayak.limites', S.lim); montreLim(); reanalyse(); });
 seg('profil', 'profil', () => { montreLim(); reanalyse(); });
 seg('eau', 'eau');
 const peintMode = seg('mode', 'mode', () => { $('kmBox').hidden = S.mode === 'ab'; peintPlacer(); dessinePoints(); });
@@ -427,3 +427,4 @@ function liens() {
 // ---------- Démarrage ----------
 montreLim(); $('kmBox').hidden = S.mode === 'ab'; dessinePoints(); peintRayon(); liens();
 if (S.trace && S.trace.length > 1) { ed.set(S.trace); $('outils').hidden = false; dessineTrace(); chargeEtAnalyse(); }
+window.__pret = true;
