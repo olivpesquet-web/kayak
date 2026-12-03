@@ -45,11 +45,11 @@ export function evalue(pts, hDep, met, mar, lim, G) {
 }
 
 // Meilleure heure de départ et meilleur sens pour un tracé
-export function meilleur(pts, met, mar, lim, G, sensLibre = true) {
+export function meilleur(pts, met, mar, lim, G, sensLibre = true, hFixe = null) {
   const opts = [];
   const sens = sensLibre ? [pts, pts.slice().reverse()] : [pts];
   sens.forEach((s, k) => {
-    for (let h = 7; h <= 20; h += 0.5) {
+    for (let h = hFixe ?? 7; h <= (hFixe ?? 20); h += 0.5) {
       const e = evalue(s, h, met, mar, lim, G);
       if (e && e.hFin <= 21 && deJour(met, s[0], h) && deJour(met, s[0], e.hFin)) opts.push({ ...e, inverse: k === 1 });
     }

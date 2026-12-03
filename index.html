@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 <script>
   // Si quelque chose bloque, on l'affiche en haut de la page au lieu de rester muet
   window.__erreur = function (m) {
@@ -79,8 +79,10 @@
     <div class="grid3">
       <label>Jour<input type="date" id="jour"></label>
       <label>Départ<input type="time" id="heure" step="900"></label>
-      <label id="kmBox">Distance (km)<input type="number" id="km" min="1" step="0.5" inputmode="decimal"></label>
+      <label id="kmBox">Distance (km)<input type="number" id="km" min="1" step="0.5" inputmode="decimal" placeholder="auto"></label>
     </div>
+    <p class="aide" id="autoTxt"></p>
+    <button class="lien" id="bAuto" hidden>Revenir à l'heure et la distance automatiques</button>
     <details class="reglages">
       <summary>Mes limites pour ce profil</summary>
       <div class="grid2">
@@ -124,7 +126,7 @@
 </main>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script type="module" src="js/main.js?v=3"></script>
+<script type="module" src="js/main.js?v=4"></script>
 <script nomodule>window.__erreur('ce navigateur est trop ancien pour l\'application. Mets à jour ton téléphone ou essaie Chrome.');</script>
 <script>setTimeout(function () { if (!window.__pret) window.__erreur('l\'application ne s\'est pas lancée'); }, 8000);</script>
 </body>
