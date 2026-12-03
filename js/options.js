@@ -274,7 +274,7 @@ export function resumeOption(o, lim) {
   return {
     vmax: Math.max(...vs), raf: Math.max(...rs), dos: pc(T.dos), face: pc(T.face), abri: pc(T.abri), vag: vg.length ? Math.max(...vg) : null,
     contre: pc(T.contre), porteur: pc(T.porteur), sol: pc(T.sol), nuages: nu.length ? nu.reduce((a, b) => a + b, 0) / nu.length : null,
-    passages, infr: passages.some(m => m.infranchissable), dMin: o.eR ? o.eR.hFin - e.hDep : null, dMax: o.eL ? o.eL.hFin - e.hDep : null,
+    passages, infr: passages.some(m => m.infranchissable), dMin: o.eR ? o.eR.hFin - e.hDep - o.eR.pauseH : null, dMax: o.eL ? o.eL.hFin - e.hDep - o.eL.pauseH : null,
     // Courant rencontré : le pire courant contraire et le meilleur courant porteur (modèle et goulets)
     pireContre: Math.max(0, ...M.map(m => m.cv != null && m.cd != null ? -m.cv * Math.cos((m.cap - m.cd) * Math.PI / 180) : 0)) / 1.852,
     ventRatio: Math.max(...vs) / lim.vent

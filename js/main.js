@@ -2,14 +2,15 @@
 import { distKm, cap, card, cardDe, longueurKm, fmt, esc, load, save, ymd, pad, hhmm, decale, soleil } from './util.js';
 import { vent, mer, extremes, NOMS, marnageVives } from './meteo.js';
 import { COURANT, courantPassage, decritPassage } from './courant.js';
-import { cote } from './osm.js';
+import { cote, tempsVoiture } from './osm.js';
 import { chercheur, resumeOption } from './options.js';
 import { grille, grilleTuiles, propositions, trajet } from './route.js';
 import { zoneMer } from './tuiles.js';
 import { goulets } from './goulets.js';
-import { evalue, meilleur, conditions, niveau, deJour, NIV, COUL } from './analyse.js';
+import { evalue, meilleur, conditions, niveau, deJour, NIV, COUL, PAUSE } from './analyse.js';
 const suivi = t => { $('etat').textContent = t; };
 import { editeur } from './editeur.js';
+import { boussole } from './boussole.js';
 import { versGPX, envoyer } from './gpx.js';
 
 const $ = id => document.getElementById(id);
@@ -21,9 +22,9 @@ const st = load('kayak.v2', {});
 const S = {
   profil: st.profil || 'famille', eau: st.eau || 'mer', mode: st.mode || 'ar', placer: st.home ? 'rien' : 'home',
   home: st.home || null, A: st.A || null, B: st.B || null, km: st.km || null, trace: st.trace || null, ar: !!st.ar, nom: st.nom || 'Ma sortie',
-  rayon: st.rayon || '40', view: st.view || [47.2, -1.5, 6], lim: load('kayak.limites', JSON.parse(JSON.stringify(DEF)))
+  rayon: st.rayon || '40', logi: st.logi || null, view: st.view || [47.2, -1.5, 6], lim: load('kayak.limites', JSON.parse(JSON.stringify(DEF)))
 };
-const garde = () => save('kayak.v2', { profil: S.profil, eau: S.eau, mode: S.mode, home: S.home, A: S.A, B: S.B, km: S.km, trace: S.trace, ar: S.ar, nom: S.nom, view: S.view, rayon: S.rayon });
+const garde = () => save('kayak.v2', { profil: S.profil, eau: S.eau, mode: S.mode, home: S.home, A: S.A, B: S.B, km: S.km, trace: S.trace, ar: S.ar, nom: S.nom, view: S.view, rayon: S.rayon, logi: S.logi });
 const lim = () => S.lim[S.profil];
 // Tracé complet : en aller-retour, on n'édite que l'aller ; le retour suit le même chemin
 const complet = p => S.ar && p.length > 1 ? [...p, ...p.slice(0, -1).reverse()] : p;
@@ -72,7 +73,7 @@ $('heure').addEventListener('change', () => { D.hChoix = null; majAuto(); reanal
 const kmVise = () => S.km || (lim().dmin + lim().dmax) / 2;
 const heureFixe = () => { if (!$('heure').value) return null; const [h, m] = $('heure').value.split(':').map(Number); return h + m / 60; };
 const hDep = () => heureFixe() ?? D.hChoix ?? 10;
-const hTxt = h => `${pad(Math.floor(h))}:${pad(Math.round((h % 1) * 60) % 60)}`;
+const hTxt = h => { const m = Math.round(h * 60); return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; };
 
 // ---------- Carte ----------
 const map = L.map('carte', { zoomControl: false }).setView([S.view[0], S.view[1]], S.view[2]);
@@ -114,6 +115,8 @@ $('geo').addEventListener('click', () => {
 
 // ---------- Trois options autour du camp de base ----------
 const COUL_OPT = ['#d6127e', '#1b6fa8', '#7a4fc4'];
+const coulVent = (v, raf) => COUL[niveau(Math.max(v / lim().vent, (raf ?? 0) / lim().raf))];
+const coulVag = vag => COUL[niveau(vag / lim().vag)];
 const cOpts = L.layerGroup().addTo(map);
 let OPT = { ch: null, liste: [], choisie: null, cle: '' };
 window.__opt = OPT; // pour les tests
@@ -125,7 +128,7 @@ async function lanceOptions(autres) {
   if (!S.home) { etat('Place d\'abord ton camp de base.'); S.placer = 'home'; peintPlacer(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
   const ctx = ctxOptions(), cle = JSON.stringify([ctx.home, ctx.minutes, ctx.jour, ctx.lim, ctx.mode, ctx.km, ctx.hFixe]);
   if (!autres || !OPT.ch || OPT.cle !== cle) OPT.ch = chercheur(ctx, suivi);
-  OPT.cle = cle; OPT.liste = []; OPT.choisie = null;
+  OPT.cle = cle; OPT.liste = []; OPT.choisie = null; PAUSE.km = null;
   $('bOptions').disabled = $('bAutres').disabled = true;
   $('comparer').hidden = false; afficheCmp(true);
   $('comparer').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -205,6 +208,7 @@ async function choisitOption(i) {
   S.A = o.lance.p; S.B = o.arrivee ? o.arrivee.p : null; S.nom = `${o.nomZone} · ${o.nom}`;
   D.G = o.G; D.cote = { plages: o.z.plages, iles: o.z.iles, ways: [] };
   majGoulets(o.courant.auto, o.c, 9000);
+  S.logi = { cle: cleLogi(), voiture: o.voiture, marcheA: o.lance.marche, marcheB: o.arrivee?.marche ?? null, tAB: null, nomA: o.lance.nom, nomB: o.arrivee?.nom ?? null };
   try { etat('Prévisions…'); await chargeMeteo(o.c); etat(''); } catch (e) { etat(`Météo indisponible : ${e.message}`); return; }
   S.ar = o.ar; majAR(); D.hChoix = heureFixe() == null ? o.best.hDep : null;
   ed.set(o.pts); S.trace = o.pts.map(q => q.map(x => +x.toFixed(5))); garde();
@@ -433,12 +437,77 @@ $('bGPX').addEventListener('click', async () => {
   etat(r === 'partage' ? 'GPX partagé.' : r === 'telechargement' ? 'GPX enregistré dans tes téléchargements.' : '');
 });
 
+// ---------- Programme de la journée ----------
+const PROG = Object.assign({ gonflage: 20, rangement: 20, pause: 0 }, load('kayak.prog', {}));
+PAUSE.h = PROG.pause / 60;
+const cleLogi = () => JSON.stringify([S.home, S.A, S.mode === 'ab' ? S.B : null]);
+function montreProgReglages() {
+  $('pGonf').value = PROG.gonflage; $('pRang').value = PROG.rangement; $('pPause').value = PROG.pause || '';
+  $('pauseSeg').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.v === PROG.pause)));
+}
+function majProg(k, v) { PROG[k] = Math.max(0, Math.round(v) || 0); save('kayak.prog', PROG); PAUSE.h = PROG.pause / 60; montreProgReglages(); if (k === 'pause') { D.hChoix = null; reanalyse(); } else if (D.res) programme(D.res); }
+$('pauseSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) majProg('pause', +b.dataset.v); });
+$('pPause').addEventListener('change', e => majProg('pause', +e.target.value));
+$('pGonf').addEventListener('change', e => majProg('gonflage', +e.target.value));
+$('pRang').addEventListener('change', e => majProg('rangement', +e.target.value));
+// Temps de route camp de base → mise à l'eau, et entre A et B pour la navette (calculés une fois par trajet)
+async function logistique() {
+  const cle = cleLogi(); if (!S.home || !S.A) return;
+  const L0 = S.logi && S.logi.cle === cle ? S.logi : { cle, voiture: null, marcheA: null, marcheB: null, tAB: null };
+  let change = false;
+  if (L0.voiture == null) { L0.voiture = Math.round((await tempsVoiture(S.home, [S.A]))[0]); change = true; }
+  if (S.mode === 'ab' && S.B && L0.tAB == null) { L0.tAB = Math.round((await tempsVoiture(S.A, [S.B]))[0]); change = true; }
+  S.logi = L0; if (change) { garde(); if (D.res) programme(D.res); }
+}
+// Pause : sur une plage ou une crique proche du milieu du parcours, sinon à mi-parcours
+function placePause(pts) {
+  const tot = longueurKm(pts); let best = null, acc = 0;
+  const cum = pts.map((p, i) => (acc += i ? distKm(pts[i - 1], p) : 0));
+  for (const b of D.cote?.plages || []) {
+    let k = -1, dm = 0.4; pts.forEach((p, i) => { const d = distKm(p, b.p); if (d < dm) { dm = d; k = i; } });
+    if (k < 0 || cum[k] < tot * 0.25 || cum[k] > tot * 0.75) continue;
+    const ecart = Math.abs(cum[k] - tot / 2) - (b.nomme ? 0.3 : 0);
+    if (!best || ecart < best.ecart) best = { ecart, km: cum[k], nom: b.nomme ? b.nom : b.crique ? 'une crique' : 'une plage' };
+  }
+  PAUSE.km = best ? best.km : null; D.lieuPause = best ? best.nom : null;
+}
+function programme(e) {
+  $('programme').hidden = false; montreProgReglages();
+  const lo = S.logi && S.logi.cle === cleLogi() ? S.logi : {}, ab = S.mode === 'ab' && S.B;
+  const estime = (a, b) => Math.round(distKm(a, b) * 1.3 / 40 * 60);
+  const voit = lo.voiture ?? (S.home ? estime(S.home, S.A) : null), tAB = ab ? lo.tAB ?? estime(S.A, S.B) : 0;
+  const porte = m => Math.max(5, Math.ceil(2 * (m ?? 100) / 60)); // deux trajets, chargé puis à vide, ~60 m/min
+  const mA = lo.marcheA, mB = ab ? lo.marcheB : lo.marcheA, pA = porte(mA), pB = porte(mB), g = PROG.gonflage, r = PROG.rangement;
+  const navette = ab ? 2 * tAB : 0, prep = ab ? (S.profil === 'famille' ? Math.max(g, navette) : g + navette) : g;
+  const tEau = e.hDep, tPark = tEau - (pA + prep) / 60, items = [];
+  const it = (t, titre, detail, cls = '') => items.push({ t, titre, detail, cls });
+  if (voit != null) it(tPark - voit / 60, 'Départ du camp de base', `${voit} min de route${lo.nomA ? ` jusqu'à ${['Plage', 'Crique'].includes(lo.nomA) ? 'la ' + lo.nomA.toLowerCase() : lo.nomA === 'Bord de l\'eau' ? 'la mise à l\'eau' : esc(lo.nomA)}` : ''}${lo.voiture == null ? ' (estimation)' : ''}`);
+  it(tPark, 'Arrivée au parking de la mise à l\'eau', ab ? 'Déchargez les kayaks et paddles.' : '');
+  if (ab) it(tPark, 'Navette des voitures', `Une voiture va se garer à l'arrivée (${tAB} min) puis revient (${tAB} min).${S.profil === 'famille' ? ' Pendant ce temps, les autres gonflent.' : ''}`);
+  it(ab && S.profil === 'famille' ? tPark : tPark + navette / 60, 'Gonflage des kayaks et paddles', `${g} min`);
+  it(tEau - pA / 60, 'Portage jusqu\'à l\'eau', `${mA != null ? mA + ' m' : 'distance inconnue'}, environ ${pA} min (deux trajets)`);
+  it(tEau, 'Mise à l\'eau', `${fmt(e.km, 1)} km, ${hhmm(e.hFin - e.hDep - e.pauseH)} de navigation prévue`, 'eau');
+  const duree = h => h < 1 ? `${Math.round(h * 60)} min` : hhmm(h);
+  if (e.pause) it(e.pause.t, `Pause de ${duree(e.pause.h)}`, `${D.lieuPause ? 'à ' + esc(D.lieuPause) : 'à mi-parcours'} (km ${fmt(e.pause.km, 1)}) · reprise à ${hTxt(e.pause.t + e.pause.h)}`, 'pause');
+  it(e.hFin, ab ? 'Arrivée au point B, sortie de l\'eau' : 'Retour à la mise à l\'eau, sortie de l\'eau', '', 'eau');
+  let t = e.hFin + pB / 60;
+  it(e.hFin, 'Portage jusqu\'à la voiture', `environ ${pB} min`);
+  it(t, 'Dégonflage et rangement', `${r} min`); t += r / 60;
+  if (ab) { it(t, 'Récupérer l\'autre voiture à la mise à l\'eau', `${tAB} min de route`); t += tAB / 60; }
+  if (voit != null) { it(t, 'Route du retour', `${voit} min`); t += voit / 60; it(t, 'Retour au camp de base', ''); }
+  // repères : coucher du soleil
+  const cs = [...Array(48)].map((_, k) => 12 + k / 4).find(h => soleil(D.met.t0 + h * 36e5, S.A[0], S.A[1]).alt < 0);
+  $('prog').innerHTML = items.map(x => `<li class="${x.cls}"><span class="h">${hTxt(x.t)}</span>${x.titre}${x.detail ? `<small>${x.detail}</small>` : ''}</li>`).join('')
+    + (cs ? `<li><small>Coucher du soleil vers ${hTxt(cs)}${e.hFin > cs - 0.25 ? ' : <b>retour trop tard</b>, avance le départ.' : '.'}</small></li>` : '');
+}
+
 // ---------- Analyse et synthèse ----------
 async function chargeEtAnalyse() { if (!S.A) return; try { etat('Prévisions…'); await chargeMeteo(S.A); etat(''); analyse(); } catch (e) { etat(`Météo indisponible : ${e.message}`); } }
 function reanalyse() { if (D.met && ed.pts.length > 1) analyse(); }
 function analyse() {
   const pts = complet(ed.pts);
   if (!D.met || pts.length < 2) { dessineTrace(); return; }
+  placePause(pts);
   if (heureFixe() == null && D.hChoix == null) D.hChoix = meilleur(pts, D.met, D.mar, lim(), D.G, false)[0]?.hDep ?? 10;
   const e = evalue(pts, hDep(), D.met, D.mar, lim(), D.G);
   D.res = e;
@@ -500,7 +569,7 @@ function analyse() {
   $('synthese').hidden = false;
   $('synthese').className = `card verdict ${n}`;
   $('synthese').innerHTML = `<p class="titre">${NIV[n]}</p>
-    <p>${esc(S.nom)} · ${fmt(e.km, 1)} km · départ ${hTxt(e.hDep)}, retour vers ${hTxt(e.hFin)} (${hhmm(e.hFin - e.hDep)} de navigation, sans les pauses)</p>
+    <p>${esc(S.nom)} · ${fmt(e.km, 1)} km · départ ${hTxt(e.hDep)}, arrivée vers ${hTxt(e.hFin)} (${hhmm(e.hFin - e.hDep - e.pauseH)} de navigation${e.pauseH ? `, plus ${hhmm(e.pauseH)} de pause` : ', sans pause'})</p>
     <p class="conseil">${conseil}</p>
     <div class="chiffres">
       <div><b>${fmt(Math.min(...vs))}–${fmt(Math.max(...vs))} nd</b><span>vent ${e.morceaux[0].dir != null ? cardDe(e.morceaux[0].dir) : ''}, rafales ${fmt(Math.max(...rs))}</span></div>
@@ -514,6 +583,7 @@ function analyse() {
   $('infoTrace').textContent = `${fmt(e.km, 1)} km${S.ar ? ' aller-retour' : ''} · ${ed.pts.length} points à déplacer`;
   bandeau(pts, e);
   tables(e);
+  programme(e); logistique();
   // Curseur d'heure
   $('barre').hidden = false;
   $('hSlide').min = Math.max(0, Math.floor(e.hDep) - 1); $('hSlide').max = Math.min(23, Math.ceil(e.hFin) + 1);
@@ -533,14 +603,14 @@ $('synthese').addEventListener('click', ev => {
 // Bandeau sous la carte : distance et fourchette de durée selon la météo
 function bandeau(pts, e) {
   const l = lim(), r = evalue(pts, e.hDep, D.met, D.mar, l, D.G, 'rapide'), p = evalue(pts, e.hDep, D.met, D.mar, l, D.G, 'lent');
-  const calme = e.km / l.vit, dMin = r ? r.hFin - e.hDep : null, dMax = p ? p.hFin - e.hDep : null;
-  const ecart = (e.hFin - e.hDep) - calme;
+  const calme = e.km / l.vit, dMin = r ? r.hFin - e.hDep - r.pauseH : null, dMax = p ? p.hFin - e.hDep - p.pauseH : null;
+  const ecart = (e.hFin - e.hDep - e.pauseH) - calme;
   const effet = Math.abs(ecart) < 5 / 60 ? 'la météo change peu la durée'
     : ecart > 0 ? `vent et courant ajoutent environ ${hhmm(ecart)}` : `vent et courant font gagner environ ${hhmm(-ecart)}`;
   $('bandeau').hidden = false;
   $('bandeau').innerHTML = `<b>${fmt(e.km, 1)} km</b><span class="sep">·</span><b>${dMin != null ? hhmm(dMin) : '?'} à ${dMax != null ? hhmm(dMax) : 'plus de ' + hhmm(24 - e.hDep)}</b> de navigation
-    <span class="sep">·</span>retour ${hTxt(e.hFin)}${p ? ' (au plus tard ' + hTxt(p.hFin) + ')' : ''}
-    <small>${hhmm(calme)} par mer calme à ${fmt(l.vit, 1)} km/h ; ${effet}. Pauses non comprises.</small>`;
+    <span class="sep">·</span>arrivée ${hTxt(e.hFin)}${p ? ' (au plus tard ' + hTxt(p.hFin) + ')' : ''}
+    <small>${hhmm(calme)} par mer calme à ${fmt(l.vit, 1)} km/h ; ${effet}.${e.pauseH ? ` Retour calculé avec ${hhmm(e.pauseH)} de pause.` : ' Sans pause.'}</small>`;
 }
 
 // Tracé coloré selon les conditions, avec des flèches de sens
@@ -605,16 +675,14 @@ function dessineZone(h) {
   let vagMax = null, vMax = null;
   Z.pts.forEach((p, k) => {
     const m = Z.met[k], s = Z.mar[k];
-    const v = m?.v[hi], d = m?.dir[hi], raf = m?.raf[hi], vag = s?.vag?.[hi], cv = s?.cv?.[hi], cd = s?.cd?.[hi];
+    const v = m?.v[hi], d = m?.dir[hi], raf = m?.raf[hi], vag = s?.vag?.[hi], vd = s?.vagDir?.[hi], cv = s?.cv?.[hi], cd = s?.cd?.[hi];
     if (vag != null) vagMax = Math.max(vagMax ?? 0, vag); if (v != null) vMax = Math.max(vMax ?? 0, v);
-    const cVag = vag == null ? '#4d6470' : COUL[niveau(vag / l.vag)], cVent = v == null ? '#4d6470' : COUL[niveau(Math.max(v / l.vent, (raf ?? 0) / l.raf))];
-    const fl = (deg, col, t) => `<svg width="${2 * t + 4}" height="${2 * t + 4}" viewBox="${-t - 2} ${-t - 2} ${2 * t + 4} ${2 * t + 4}" style="transform:rotate(${deg}deg)"><path d="M0 -${t} L${t * 0.55} ${t * 0.6} L0 ${t * 0.2} L-${t * 0.55} ${t * 0.6}Z" fill="${col}" stroke="#fff" stroke-width="1.5"/></svg>`;
-    L.marker(p, { interactive: false, icon: L.divIcon({ className: '', iconSize: [96, 60], iconAnchor: [48, 30], html: `<div class="zm">
-      ${vag != null ? `<span class="zvag" style="background:${cVag}">${vag < 0.15 ? 'plate' : fmt(vag, 1) + ' m'}</span>` : ''}
-      <span class="zligne">${v != null && d != null ? `${fl(d + 180, cVent, 9)}<b style="color:${cVent}">${fmt(v)}</b>` : ''}${cv != null && cv >= 0.5 && cd != null ? `${fl(cd, '#1b6fa8', 7)}<b style="color:#1b6fa8">${fmt(cv / 1.852, 1)}</b>` : ''}</span></div>` }) }).addTo(cZone);
+    L.marker(p, { interactive: false, icon: L.divIcon({ className: '', iconSize: [140, 140], iconAnchor: [70, 70],
+      html: boussole({ v, raf, dir: d, vag, vagDir: vd, cv, cd }, coulVent, coulVag) }) }).addTo(cZone);
   });
   dessinePassages(h);
-  $('legende').innerHTML = `Sur la zone à ${hTxt(h)} : ${vagMax != null ? `vagues jusqu'à <b>${fmt(vagMax, 1)} m</b> · ` : ''}${vMax != null ? `vent jusqu'à <b>${fmt(vMax)} nd</b> · ` : ''}<span class="zvag" style="background:${COUL.ok}">vagues</span> étiquette colorée selon tes limites, flèche colorée : vent (nœuds), flèche bleue : courant (nœuds).`;
+  $('legende').innerHTML = `Sur la zone à ${hTxt(h)} : ${vagMax != null ? `vagues jusqu'à <b>${fmt(vagMax, 1)} m</b> · ` : ''}${vMax != null ? `vent jusqu'à <b>${fmt(vMax)} nd</b>` : ''}<br>
+    Boussole : la flèche <b>épaisse</b> montre d'où viennent les vagues (hauteur), la flèche <b>fine</b> d'où vient le vent (force, rafales entre parenthèses, en nœuds), la flèche <b style="color:#1b6fa8">bleue</b> où va le courant. Couleurs selon tes limites.`;
 }
 const fleche = (deg, col, taille, txt) => L.divIcon({ className: '', iconSize: [44, 52], iconAnchor: [22, 22],
   html: `<div class="wx"><svg width="44" height="44" viewBox="-22 -22 44 44" style="transform:rotate(${deg}deg)"><path d="M0 -${taille} L${taille * 0.55} ${taille * 0.35} L0 ${taille * 0.1} L-${taille * 0.55} ${taille * 0.35}Z" fill="${col}" stroke="#fff" stroke-width="1.5"/></svg><div>${txt}</div></div>` });
@@ -632,9 +700,9 @@ function meteoCarte(h) {
   // Mer près de la mise à l'eau : vagues et courant
   if (D.mar && S.A) {
     const vag = D.mar.vag?.[hi], cv = D.mar.cv?.[hi], cd = D.mar.cd?.[hi];
-    const p = decale(S.A, 135, 350);
-    if (vag != null) L.marker(p, { interactive: false, icon: L.divIcon({ className: '', iconSize: [90, 20], iconAnchor: [45, -14], html: `<span class="chip" style="color:${COUL[niveau(vag / l.vag)]}">vagues ${fmt(vag, 1)} m</span>` }) }).addTo(cMeteo);
-    if (cv != null && cv >= 0.3) L.marker(decale(p, 90, 500), { interactive: false, icon: fleche(cd, '#1b6fa8', 9, `<span style="color:#1b6fa8">${fmt(cv, 1)} km/h</span>`) }).addTo(cMeteo);
+    const p = decale(S.A, 135, 450), m0 = D.met;
+    L.marker(p, { interactive: false, icon: L.divIcon({ className: '', iconSize: [140, 140], iconAnchor: [70, 70],
+      html: boussole({ v: m0?.v[hi], raf: m0?.raf[hi], dir: m0?.dir[hi], vag, vagDir: D.mar.vagDir?.[hi], cv, cd }, coulVent, coulVag) }) }).addTo(cMeteo);
   }
   // Bateau : où tu es à cette heure-là
   const e = D.res;

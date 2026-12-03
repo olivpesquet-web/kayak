@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=14">
+<link rel="stylesheet" href="style.css?v=15">
 <script>
   // Si quelque chose bloque, on l'affiche en haut de la page au lieu de rester muet
   window.__erreur = function (m) {
@@ -87,6 +87,19 @@
 
   <section id="synthese" class="card verdict" hidden></section>
 
+  <section id="programme" class="card" hidden>
+    <h2>Programme de la journée</h2>
+    <ol class="prog" id="prog"></ol>
+    <h3>Pause pendant la sortie</h3>
+    <div class="seg petit" id="pauseSeg"><button data-v="0">Aucune</button><button data-v="15">15 min</button><button data-v="30">30 min</button><button data-v="60">1 h</button><button data-v="90">1 h 30</button></div>
+    <label>Autre durée de pause (min)<input type="number" id="pPause" min="0" step="5" inputmode="numeric"></label>
+    <div class="grid2">
+      <label>Gonflage et préparation (min)<input type="number" id="pGonf" min="0" step="5" inputmode="numeric"></label>
+      <label>Dégonflage et rangement (min)<input type="number" id="pRang" min="0" step="5" inputmode="numeric"></label>
+    </div>
+    <p class="aide">La pause est comptée dans le calcul : la météo et la marée du retour sont prises à la bonne heure. Elle est placée sur une plage ou une crique proche du milieu du parcours quand il y en a une.</p>
+  </section>
+
   <section id="outils" class="card" hidden>
     <h2>Ajuster le tracé</h2>
     <p class="aide">Fais glisser un point pour le déplacer. Fais glisser un petit rond pour ajouter un point. Touche un point pour pouvoir le supprimer. Zoome sur la carte pour être plus précis.</p>
@@ -156,7 +169,7 @@
 </main>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script type="module" src="js/main.js?v=14"></script>
+<script type="module" src="js/main.js?v=15"></script>
 <script nomodule>window.__erreur('ce navigateur est trop ancien pour l\'application. Mets à jour ton téléphone ou essaie Chrome.');</script>
 <script>setTimeout(function () { if (!window.__pret) window.__erreur('l\'application ne s\'est pas lancée'); }, 8000);</script>
 </body>

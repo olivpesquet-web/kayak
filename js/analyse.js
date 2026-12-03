@@ -1,5 +1,5 @@
 // Analyse d'un tracé : pour chaque morceau, l'heure de passage et les conditions rencontrées
-import { distKm, cap, diff, soleil, decale, RAD } from './util.js';
+import { distKm, cap, diff, soleil, decale, RAD, longueurKm } from './util.js';
 import { passageSur, courantPassage } from './courant.js';
 
 // Conditions à une heure donnée (index dans la journée), pour un cap donné
@@ -44,10 +44,14 @@ export function vitesse(base, r, capH, sc = 'moyen') {
   return Math.max(0.5, s);
 }
 
+// Pause pendant la navigation : h heures, au kilomètre km (null : à mi-parcours). Réglée par l'écran principal.
+export const PAUSE = { h: 0, km: null };
+
 // Évalue tout le tracé pour un départ à l'heure hDep (nombre d'heures décimal depuis minuit)
 export function evalue(pts, hDep, met, mar, lim, G, sc = 'moyen') {
   const morceaux = []; let t = hDep, km = 0, p = 0, max = 0;
   const tot = { km: 0, dos: 0, face: 0, travers: 0, abri: 0, sol: 0, contre: 0, porteur: 0, faceAbri: 0 };
+  const kmPause = PAUSE.h > 0 ? PAUSE.km ?? longueurKm(pts) / 2 : null; let pause = null;
   for (let i = 0; i < pts.length - 1; i++) {
     const L = distKm(pts[i], pts[i + 1]); if (L < 0.005) continue;
     const mid = [(pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2], c = cap(pts[i], pts[i + 1]);
@@ -77,9 +81,11 @@ export function evalue(pts, hDep, met, mar, lim, G, sc = 'moyen') {
     p += L * (r.ratio ** 2 * 3 + (r.vent === 'face' ? (r.v || 0) / (r.abri ? 16 : 8) : 0) - (r.vent === 'dos' ? 0.3 : 0) +
       (r.cour === 'contre' ? 1.2 : 0) - (r.cour === 'porteur' ? 0.4 : 0) + r.solGene * 0.6 + (r.pluie > 0.5 ? 0.5 : 0));
     t += dt; km += L;
+    // la pause se fait à la fin du morceau où l'on atteint son kilomètre
+    if (kmPause != null && !pause && km >= kmPause - 0.01) { pause = { t, km, h: PAUSE.h }; t += PAUSE.h; }
   }
   if (!morceaux.length) return null;
-  return { morceaux, km, hDep, hFin: t, p: p / Math.max(1, km) + (max > 1 ? 50 : 0), max, tot };
+  return { morceaux, km, hDep, hFin: t, pause, pauseH: pause ? pause.h : 0, p: p / Math.max(1, km) + (max > 1 ? 50 : 0), max, tot };
 }
 
 // Meilleure heure de départ et meilleur sens pour un tracé
