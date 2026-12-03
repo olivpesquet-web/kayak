@@ -32,14 +32,14 @@ async function tuile(z, x, y) {
 }
 
 // Tout ce qu'il faut pour calculer un itinéraire dans un carré de côté 2 × demiM autour du centre
-export async function zoneMer(centre, demiM, suivi = () => {}) {
+export async function zoneMer(centre, demiM, suivi = () => {}, z = Z) {
   const dLat = demiM / 110540, dLon = demiM / (111320 * Math.cos(centre[0] * Math.PI / 180));
-  const [x0, y1] = versTuile(centre[0] - dLat, centre[1] - dLon, Z), [x1, y0] = versTuile(centre[0] + dLat, centre[1] + dLon, Z);
+  const [x0, y1] = versTuile(centre[0] - dLat, centre[1] - dLon, z), [x1, y0] = versTuile(centre[0] + dLat, centre[1] + dLon, z);
   const liste = [];
   for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) liste.push([x, y]);
-  const mer = [], rochers = [], plages = [], iles = [];
+  const mer = [], rochers = [], plages = [], iles = [], lieux = [];
   let faites = 0;
-  const n = 2 ** Z;
+  const n = 2 ** z;
   const ll = (x, y, px, py, E) => {
     const wx = (x + px / E) / n, wy = (y + py / E) / n;
     return [Math.atan(Math.sinh(Math.PI * (1 - 2 * wy))) * 180 / Math.PI, wx * 360 - 180];
@@ -47,7 +47,7 @@ export async function zoneMer(centre, demiM, suivi = () => {}) {
   // 6 tuiles à la fois pour ne pas saturer le téléphone
   for (let k = 0; k < liste.length; k += 6) {
     await Promise.all(liste.slice(k, k + 6).map(async ([x, y]) => {
-      const t = await tuile(Z, x, y);
+      const t = await tuile(z, x, y);
       const W = t.layers.water;
       for (let i = 0; i < (W?.length || 0); i++) {
         const f = W.feature(i);
@@ -67,10 +67,13 @@ export async function zoneMer(centre, demiM, suivi = () => {}) {
       const P = t.layers.place;
       for (let i = 0; i < (P?.length || 0); i++) {
         const f = P.feature(i), pr = f.properties;
-        if (/^(island|islet)$/.test(pr.class) && pr.name && f.type === 1) { const g = f.loadGeometry()[0][0]; iles.push({ p: ll(x, y, g.x, g.y, P.extent), nom: pr.name }); }
+        if (!pr.name || f.type !== 1) continue;
+        const g = f.loadGeometry()[0][0], q = ll(x, y, g.x, g.y, P.extent);
+        if (/^(island|islet)$/.test(pr.class)) iles.push({ p: q, nom: pr.name });
+        else if (/^(city|town|village|hamlet|suburb|quarter|neighbourhood|isolated_dwelling|locality)$/.test(pr.class)) lieux.push({ p: q, nom: pr.name });
       }
       suivi(`Contour de la mer : ${++faites}/${liste.length} tuiles`);
     }));
   }
-  return { mer, rochers, plages, iles };
+  return { mer, rochers, plages, iles, lieux };
 }

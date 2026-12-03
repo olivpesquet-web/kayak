@@ -30,4 +30,4 @@ export function courantPassage(ps, h) {
   const ratio = Math.max(-1, Math.min(1, montee / ref));
   return { cv: Math.abs(ratio) * ps.vmax * 1.852, cd: ratio >= 0 ? ps.flot : (ps.flot + 180) % 360, flot: ratio >= 0 };
 }
-export const decritPassage = ps => `${String(ps.vmax).replace('.', ',')} nd max par grande marée · le flot porte vers ${cardL(ps.flot)}`;
+export const decritPassage = ps => `${ps.auto ? 'environ ' : ''}${String(ps.vmax).replace('.', ',')} nd max par grande marée${ps.auto ? ' (estimé)' : ''} · le flot porte vers ${cardL(ps.flot)}`;

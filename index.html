@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=12">
 <script>
   // Si quelque chose bloque, on l'affiche en haut de la page au lieu de rester muet
   window.__erreur = function (m) {
@@ -112,7 +112,7 @@
 
   <section class="card">
     <h2>Passages à fort courant</h2>
-    <p class="aide">Ponts, goulets, entrées de rivière : là où le courant de marée est bien plus fort que ce que voit le modèle météo (par exemple le Pont Lorois). Le courant y est calculé à partir de la marée du jour.</p>
+    <p class="aide">Ponts, goulets, entrées de ria : le courant de marée y est bien plus fort que ce que voit le modèle météo (par exemple le Pont Lorois). L'appli les repère seule sur la carte et estime leur courant d'après la taille du bassin qui se remplit derrière. Heure par heure, elle suit la marée du jour. Si tu connais la vraie valeur, corrige-la.</p>
     <div id="listePass"></div>
     <p class="conseil" id="aidePass" hidden></p>
     <div id="formPass" hidden>
@@ -122,7 +122,7 @@
       </div>
       <div class="ligne"><button class="btn2" id="pOk">Enregistrer</button><button class="lien" id="pAnn">Annuler</button></div>
     </div>
-    <button class="btn2" id="bPass">Ajouter un passage</button>
+    <button class="btn2" id="bPass">Ajouter un passage oublié</button>
   </section>
 
   <details class="card plus">
@@ -143,7 +143,7 @@
 </main>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script type="module" src="js/main.js?v=11"></script>
+<script type="module" src="js/main.js?v=12"></script>
 <script nomodule>window.__erreur('ce navigateur est trop ancien pour l\'application. Mets à jour ton téléphone ou essaie Chrome.');</script>
 <script>setTimeout(function () { if (!window.__pret) window.__erreur('l\'application ne s\'est pas lancée'); }, 8000);</script>
 </body>

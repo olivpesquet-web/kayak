@@ -195,9 +195,9 @@ export function propositions(G, A, km, cote, iles = []) {
 
 // Grille terre / mer à partir des polygones « mer » des tuiles (remplissage ligne par ligne),
 // avec les rochers ajoutés à la terre, puis distance au bord par propagation.
-export function grilleTuiles(zone, centre, demiM) {
+export function grilleTuiles(zone, centre, demiM, cellMin = 30) {
   const P = projection(centre);
-  const cs = Math.max(30, (2 * demiM) / 320), n = Math.ceil((2 * demiM) / cs), N = n * n, x0 = -demiM, y0 = -demiM;
+  const cs = Math.max(cellMin, (2 * demiM) / 320), n = Math.ceil((2 * demiM) / cs), N = n * n, x0 = -demiM, y0 = -demiM;
   const remplit = (anneaux, cible, val) => {
     const segs = [];
     for (const r of anneaux) {

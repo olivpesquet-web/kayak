@@ -5,6 +5,7 @@ import { COURANT, courantPassage, decritPassage } from './courant.js';
 import { cote, candidats, natureEau, tempsVoiture } from './osm.js';
 import { grille, grilleTuiles, propositions, trajet } from './route.js';
 import { zoneMer } from './tuiles.js';
+import { goulets } from './goulets.js';
 import { evalue, meilleur, conditions, niveau, deJour, NIV, COUL } from './analyse.js';
 const suivi = t => { $('etat').textContent = t; };
 import { editeur } from './editeur.js';
@@ -178,15 +179,41 @@ function choisitSpot(c) {
 }
 
 // ---------- Passages à fort courant ----------
-COURANT.passages = load('kayak.passages', []);
+// Repérés automatiquement sur la carte (goulets.js) ; tu peux corriger une vitesse, en masquer un, ou en ajouter un.
+const PASS = { man: load('kayak.passages', []), auto: load('kayak.passagesAuto', []), masques: load('kayak.passagesMasques', []) };
+const proche = (a, b, km = 0.5) => distKm(a.p || a, b.p || b) < km;
+function composePassages() {
+  COURANT.passages = [...PASS.man, ...PASS.auto.filter(a => !PASS.man.some(m => proche(m, a)) && !PASS.masques.some(m => proche(m, a, 0.3)))];
+}
+function gardePass() { save('kayak.passages', PASS.man); save('kayak.passagesAuto', PASS.auto); save('kayak.passagesMasques', PASS.masques); composePassages(); }
+// Nouveaux goulets calculés pour le carré autour de centre : ils remplacent les anciens de ce carré
+function majGoulets(liste, centre, demiM) {
+  PASS.auto = [...PASS.auto.filter(a => distKm(a.p, centre) > demiM / 1000), ...liste].slice(-60);
+  gardePass(); listePass(); dessinePassages();
+}
+composePassages();
 let nouveau = null;
-const gardePass = () => save('kayak.passages', COURANT.passages);
 const aidePass = t => { $('aidePass').textContent = t; $('aidePass').hidden = !t; };
 function listePass() {
-  $('listePass').innerHTML = COURANT.passages.length ? COURANT.passages.map((ps, i) => `<div class="pass"><div><b>${esc(ps.nom)}</b><small>${esc(decritPassage(ps))}</small></div>
-    <button class="btn2" data-i="${i}">Supprimer</button></div>`).join('') : '<p class="aide">Aucun passage enregistré.</p>';
+  $('listePass').innerHTML = COURANT.passages.length ? COURANT.passages.map((ps, i) => `<div class="pass"><div><b>${esc(ps.nom)}</b>
+    <small>${esc(decritPassage(ps))}${ps.auto ? ` · calculé : goulet de ${ps.W} m, bassin de ${fmt(ps.A, 1)} km²` : ' · ta valeur'}</small></div>
+    <div class="ligne"><label class="mini">nd<input type="number" min="0" step="0.5" inputmode="decimal" value="${ps.vmax}" data-v="${i}" aria-label="Vitesse max par grande marée, en nœuds"></label>
+    <button class="btn2" data-i="${i}">${ps.auto ? 'Masquer' : 'Supprimer'}</button></div></div>`).join('')
+    : '<p class="aide">Aucun passage à fort courant repéré pour l\'instant. Ils sont cherchés quand tu demandes des itinéraires.</p>';
 }
-$('listePass').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; COURANT.passages.splice(+b.dataset.i, 1); gardePass(); listePass(); dessinePassages(); chargeEtAnalyse(); });
+$('listePass').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const ps = COURANT.passages[+b.dataset.i]; if (!ps) return;
+  if (ps.auto) PASS.masques.push({ p: ps.p }); else PASS.man.splice(PASS.man.indexOf(ps), 1);
+  gardePass(); listePass(); dessinePassages(); chargeEtAnalyse();
+});
+// Corriger une vitesse : un passage calculé devient « ta valeur »
+$('listePass').addEventListener('change', e => {
+  const inp = e.target.closest('input[data-v]'); if (!inp) return;
+  const ps = COURANT.passages[+inp.dataset.v], v = parseFloat(String(inp.value).replace(',', '.')); if (!ps || !(v >= 0)) return;
+  if (ps.auto) { const { auto, A, W, ...rest } = ps; PASS.man.push({ ...rest, vmax: v }); } else ps.vmax = v;
+  gardePass(); listePass(); dessinePassages(); chargeEtAnalyse();
+});
 $('bPass').addEventListener('click', () => {
   nouveau = null; S.placer = 'P1'; peintPlacer(); $('formPass').hidden = true;
   aidePass('Touche le passage sur la carte (pont, goulet, entrée de rade…).');
@@ -194,9 +221,9 @@ $('bPass').addEventListener('click', () => {
 });
 $('pAnn').addEventListener('click', () => { nouveau = null; S.placer = 'A'; peintPlacer(); $('formPass').hidden = true; aidePass(''); dessinePassages(); });
 $('pOk').addEventListener('click', () => {
-  const v = parseFloat($('pV').value);
+  const v = parseFloat(String($('pV').value).replace(',', '.'));
   if (!nouveau?.flot && nouveau?.flot !== 0 || !(v > 0)) { aidePass('Indique la vitesse maximale du courant, en nœuds.'); return; }
-  COURANT.passages.push({ p: nouveau.p, flot: nouveau.flot, vmax: v, nom: $('pNom').value.trim() || 'Passage' });
+  PASS.man.push({ p: nouveau.p, flot: nouveau.flot, vmax: v, nom: $('pNom').value.trim() || 'Passage' });
   gardePass(); nouveau = null; $('formPass').hidden = true; $('pNom').value = ''; $('pV').value = '';
   listePass(); dessinePassages(); chargeEtAnalyse();
 });
@@ -227,7 +254,7 @@ async function chargeMeteo(centre) {
   if (S.eau === 'mer') { try { D.mar = (await mer([S.A], jour))[0]; } catch { D.mar = null; } }
   // Pour les passages à fort courant : niveau de la mer du jour et marnage de grande marée
   COURANT.niv = D.mar?.niv || null; COURANT.vives = null;
-  if (S.eau === 'mer' && COURANT.passages.length) { try { COURANT.vives = await marnageVives(S.A); } catch { COURANT.vives = null; } }
+  if (S.eau === 'mer') { try { COURANT.vives = await marnageVives(S.A); } catch { COURANT.vives = null; } }
 }
 async function propose() {
   if (!S.A) { etat('Place d\'abord la mise à l\'eau.'); return; }
@@ -250,6 +277,11 @@ async function propose() {
         etat('Calcul des itinéraires…'); await new Promise(r => setTimeout(r, 30));
         D.cote = { plages: z.plages, iles: z.iles, ways: [] };
         D.G = grilleTuiles(z, centre, demi);
+        // Goulets à fort courant (entrées de ria, dessous de pont…) : calculés avant d'évaluer les itinéraires
+        if (D.G && COURANT.vives) {
+          etat('Courants dans les goulets…'); await new Promise(r => setTimeout(r, 30));
+          try { majGoulets(await goulets(D.G, z, centre, COURANT.vives, suivi), centre, demi); } catch (e) { console.warn('goulets', e); }
+        }
       } catch (e1) {
         suivi('Tuiles indisponibles, essai avec OpenStreetMap…');
         D.cote = await cote(centre, demi / 1000 * 1.2, suivi);
