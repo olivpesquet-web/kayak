@@ -1,0 +1,429 @@
+/* global L */
+import { distKm, cap, card, cardDe, longueurKm, fmt, esc, load, save, ymd, pad, hhmm, decale, soleil } from './util.js';
+import { vent, mer, extremes, NOMS } from './meteo.js';
+import { cote, candidats, natureEau, tempsVoiture } from './osm.js';
+import { grille, propositions, trajet } from './route.js';
+import { evalue, meilleur, conditions, niveau, deJour, NIV, COUL } from './analyse.js';
+import { editeur } from './editeur.js';
+import { versGPX, envoyer } from './gpx.js';
+
+const $ = id => document.getElementById(id);
+const DEF = {
+  famille: { vent: 10, raf: 15, vag: 0.5, vit: 3.5, dmin: 6, dmax: 10 },
+  solo: { vent: 15, raf: 22, vag: 1.0, vit: 4.5, dmin: 8, dmax: 20 }
+};
+const st = load('kayak.v2', {});
+const S = {
+  profil: st.profil || 'famille', eau: st.eau || 'mer', mode: st.mode || 'ar', placer: st.home ? 'A' : 'home',
+  home: st.home || null, A: st.A || null, B: st.B || null, km: st.km || null, trace: st.trace || null, nom: st.nom || 'Ma sortie',
+  rayon: null, view: st.view || [47.2, -1.5, 6], lim: load('kayak.limites', structuredClone(DEF))
+};
+const garde = () => save('kayak.v2', { profil: S.profil, eau: S.eau, mode: S.mode, home: S.home, A: S.A, B: S.B, km: S.km, trace: S.trace, nom: S.nom, view: S.view });
+const lim = () => S.lim[S.profil];
+const etat = t => { $('etat').textContent = t || ''; };
+// Données chargées pour l'analyse en cours
+const D = { met: null, mar: null, G: null, cote: null, grilleVent: null, grillePts: [], merPts: [], merSeries: [], res: null };
+
+// ---------- Réglages ----------
+function seg(id, key, apres) {
+  const el = $(id);
+  const peint = () => el.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === String(S[key]))));
+  el.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S[key] = b.dataset.v; peint(); garde(); apres && apres(b.dataset.v); });
+  peint(); return peint;
+}
+const LIM = { lVent: 'vent', lRaf: 'raf', lVag: 'vag', lVit: 'vit', lDmin: 'dmin', lDmax: 'dmax' };
+function montreLim() {
+  for (const [id, k] of Object.entries(LIM)) $(id).value = lim()[k];
+  if (!S.km) $('km').placeholder = String(Math.round((lim().dmin + lim().dmax) / 2));
+}
+for (const [id, k] of Object.entries(LIM)) $(id).addEventListener('change', e => {
+  const v = parseFloat(e.target.value); if (!isNaN(v)) { lim()[k] = v; save('kayak.limites', S.lim); reanalyse(); }
+});
+$('resetLim').addEventListener('click', () => { S.lim[S.profil] = structuredClone(DEF[S.profil]); save('kayak.limites', S.lim); montreLim(); reanalyse(); });
+seg('profil', 'profil', () => { montreLim(); reanalyse(); });
+seg('eau', 'eau');
+const peintMode = seg('mode', 'mode', () => { $('kmBox').hidden = S.mode === 'ab'; peintPlacer(); dessinePoints(); });
+const peintPlacer = seg('placer', 'placer');
+const peintRayon = seg('rayon', 'rayon', m => chercheSpots(+m));
+$('km').value = S.km ?? '';
+$('km').addEventListener('change', e => { S.km = parseFloat(e.target.value) || null; garde(); });
+{ const d = new Date(); d.setDate(d.getDate() + 1); $('jour').value = ymd(d); $('heure').value = '10:00'; }
+$('jour').addEventListener('change', () => { D.met = null; if (S.trace) chargeEtAnalyse(); });
+$('heure').addEventListener('change', reanalyse);
+const kmVise = () => S.km || (lim().dmin + lim().dmax) / 2;
+const hDep = () => { const [h, m] = ($('heure').value || '10:00').split(':').map(Number); return h + m / 60; };
+const hTxt = h => `${pad(Math.floor(h))}:${pad(Math.round((h % 1) * 60) % 60)}`;
+
+// ---------- Carte ----------
+const map = L.map('carte', { zoomControl: false }).setView([S.view[0], S.view[1]], S.view[2]);
+L.control.zoom({ position: 'bottomright' }).addTo(map);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(map);
+map.on('moveend', () => { const c = map.getCenter(); S.view = [c.lat, c.lng, map.getZoom()]; garde(); placeSoleil(); });
+const cPoints = L.layerGroup().addTo(map), cSpots = L.layerGroup().addTo(map), cTrace = L.layerGroup().addTo(map), cMeteo = L.layerGroup().addTo(map);
+const pin = (txt, col) => L.divIcon({ className: '', iconSize: [30, 30], iconAnchor: [15, 15], html: `<div class="pin" style="background:${col}">${txt}</div>` });
+function dessinePoints() {
+  cPoints.clearLayers();
+  if (S.home) L.marker(S.home, { icon: pin('M', '#4d6470'), title: 'Maison' }).addTo(cPoints);
+  if (S.A) L.marker(S.A, { icon: pin('A', '#13242e'), title: 'Mise à l\'eau' }).addTo(cPoints);
+  if (S.B && S.mode === 'ab') L.marker(S.B, { icon: pin('B', '#d6127e'), title: 'Arrivée' }).addTo(cPoints);
+  let t = S.A ? `Mise à l'eau placée` : 'Place la mise à l\'eau sur la carte, ou cherche depuis la maison.';
+  if (S.mode === 'ab' && S.A && S.B) t += ` · A → B : ${fmt(distKm(S.A, S.B), 1)} km à vol d'oiseau`;
+  $('infoLieu').textContent = t;
+}
+map.on('click', e => {
+  if (ed.enDessin) return;
+  const p = [+e.latlng.lat.toFixed(5), +e.latlng.lng.toFixed(5)];
+  if (S.placer === 'home') { S.home = p; S.placer = 'A'; }
+  else if (S.placer === 'B') { S.B = p; if (S.mode !== 'ab') { S.mode = 'ab'; peintMode(); $('kmBox').hidden = true; } }
+  else { S.A = p; D.met = null; if (S.mode === 'ab' && !S.B) S.placer = 'B'; }
+  peintPlacer(); garde(); dessinePoints();
+});
+$('geo').addEventListener('click', () => {
+  if (!navigator.geolocation) { etat('Position indisponible sur cet appareil.'); return; }
+  navigator.geolocation.getCurrentPosition(pos => {
+    const p = [+pos.coords.latitude.toFixed(5), +pos.coords.longitude.toFixed(5)];
+    if (S.placer === 'home') { S.home = p; S.placer = 'A'; peintPlacer(); } else if (S.placer === 'B') S.B = p; else S.A = p;
+    map.setView(p, 12); garde(); dessinePoints();
+  }, () => etat('Position refusée ou indisponible.'));
+});
+
+// ---------- Mises à l'eau autour de la maison ----------
+let spots = [];
+async function chercheSpots(minutes) {
+  if (!S.home) { $('listeSpots').innerHTML = '<p class="aide">Place d\'abord ta maison : choisis « Maison » puis touche la carte (ou « Ma position »).</p>'; return; }
+  const box = $('listeSpots'), R = { 20: 22, 40: 45, 60: 70 }[minutes];
+  try {
+    box.innerHTML = '<p class="aide">1/4 Recherche des cales, plages et parkings (OpenStreetMap)…</p>';
+    let cands = await candidats(S.home, R);
+    cands = cands.filter(c => c.marche == null || c.marche <= 1000);
+    const estime = c => distKm(S.home, c.p) * 1.3 / (distKm(S.home, c.p) < 15 ? 45 : 65) * 60;
+    cands = cands.filter(c => estime(c) <= minutes * 1.3)
+      .sort((a, b) => (a.marche ?? 2000) - (b.marche ?? 2000)).slice(0, 70);
+    box.innerHTML = '<p class="aide">2/4 Mer, rivière ou lac ?</p>';
+    try { await natureEau(cands); } catch { /* sans cette info on garde tout */ }
+    const ok = c => c.mer === undefined ? true : S.eau === 'mer' ? c.mer : S.eau === 'riviere' ? (c.riviere && !c.mer) : (c.lac && !c.mer);
+    cands = cands.filter(ok);
+    box.innerHTML = '<p class="aide">3/4 Temps de trajet en voiture…</p>';
+    const tps = await tempsVoiture(S.home, cands.map(c => c.p));
+    cands.forEach((c, i) => { c.min = tps[i]; });
+    cands = cands.filter(c => c.min <= minutes + 2).sort((a, b) => a.min - b.min);
+    // On garde les meilleurs par tranche avant de demander la météo
+    const tranches = [20, 40, 60].filter(t => t <= minutes);
+    const court = [];
+    tranches.forEach((t, k) => { const lo = k ? tranches[k - 1] : 0; court.push(...cands.filter(c => c.min > lo && c.min <= t + 2).slice(0, 10)); });
+    if (!court.length) { box.innerHTML = '<p class="aide">Aucune mise à l\'eau trouvée dans ce rayon. Essaie plus loin, ou place-la toi-même sur la carte.</p>'; return; }
+    box.innerHTML = '<p class="aide">4/4 Conditions du jour sur chaque mise à l\'eau…</p>';
+    const jour = $('jour').value, dur = kmVise() / lim().vit, h0 = Math.floor(hDep()), h1 = Math.min(23, Math.ceil(hDep() + dur));
+    const mets = await vent(court.map(c => c.p), jour);
+    let mars = []; if (S.eau === 'mer') { try { mars = await mer(court.map(c => c.p), jour); } catch { mars = []; } }
+    court.forEach((c, i) => {
+      let max = 0, vmax = 0, dir = null, vag = null;
+      for (let h = h0; h <= h1; h++) {
+        const r = conditions(mets[i], mars[i], h, null, lim(), c.p, null);
+        max = Math.max(max, r.ratio); vmax = Math.max(vmax, r.v ?? 0); dir = dir ?? r.dir; if (r.vag != null) vag = Math.max(vag ?? 0, r.vag);
+      }
+      Object.assign(c, { ratio: max, vmax, dir, vag, niv: niveau(max) });
+    });
+    const ordre = { ok: 0, warn: 1, bad: 2 };
+    spots = court;
+    cSpots.clearLayers();
+    let html = '';
+    tranches.forEach((t, k) => {
+      const lo = k ? tranches[k - 1] : 0;
+      const g = court.filter(c => c.min > lo && c.min <= t + 2)
+        .sort((a, b) => ordre[a.niv] - ordre[b.niv] || (a.marche ?? 2000) - (b.marche ?? 2000) || b.plages - a.plages).slice(0, 4);
+      if (!g.length) return;
+      html += `<p class="groupe">Moins de ${t === 60 ? '1 h' : t + ' min'} de route</p>`;
+      html += g.map(c => {
+        L.marker(c.p, { icon: L.divIcon({ className: '', iconSize: [16, 16], iconAnchor: [8, 8], html: `<div style="width:16px;height:16px;border-radius:50%;border:2px solid #fff;background:${COUL[c.niv]};box-shadow:0 1px 3px #0006"></div>` }), title: c.nom })
+          .on('click', () => choisitSpot(c)).addTo(cSpots);
+        return `<button class="choix" data-ref="${esc(c.ref)}"><b>${esc(c.nom)}</b><span class="tag ${c.niv}">${NIV[c.niv]}</span>
+          <small>${Math.round(c.min)} min de route · ${c.marche == null ? 'parking non repéré' : c.marche + ' m à pied'} · vent ${fmt(c.vmax)} nd ${c.dir != null ? cardDe(c.dir) : ''}${c.vag != null ? ' · vagues ' + fmt(c.vag, 1) + ' m' : ''}${c.plages ? ' · ' + c.plages + ' plage' + (c.plages > 1 ? 's' : '') + ' à moins de 3 km' : ''}</small></button>`;
+      }).join('');
+    });
+    box.innerHTML = html + '<p class="aide">Touche une mise à l\'eau pour la choisir. Complète avec les fiches de <a href="https://www.kayakalo.fr/interface/accueil.php" target="_blank" rel="noopener">Kayakalo</a> (photos, accès, avis).</p>';
+    map.fitBounds(L.latLngBounds([S.home, ...court.map(c => c.p)]).pad(0.1));
+  } catch (e) { box.innerHTML = `<p class="aide">Recherche impossible : ${esc(e.message)}. Réessaie dans un moment.</p>`; }
+}
+$('listeSpots').addEventListener('click', e => { const b = e.target.closest('.choix'); if (b) choisitSpot(spots.find(c => c.ref === b.dataset.ref)); });
+function choisitSpot(c) {
+  if (!c) return;
+  S.A = c.p; S.nom = c.nom; D.met = null; S.placer = 'A'; peintPlacer(); garde(); dessinePoints();
+  map.setView(c.p, 13);
+  $('bProp').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+// ---------- Propositions d'itinéraires ----------
+let props = [];
+$('bProp').addEventListener('click', propose);
+async function chargeMeteo(centre) {
+  const jour = $('jour').value;
+  // Une grille de 4 x 4 points autour du parcours pour les flèches de vent sur la carte
+  const r = Math.max(2, kmVise() / 2.5), pts = [];
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) pts.push(decale(decale(centre, 0, (i - 1.5) * r * 1000 / 1.5), 90, (j - 1.5) * r * 1000 / 1.5));
+  const tout = await vent([S.A, ...pts], jour);
+  D.met = tout[0]; D.grilleVent = tout.slice(1); D.grillePts = pts;
+  D.mar = null; D.merPts = []; D.merSeries = [];
+  if (S.eau === 'mer') { try { D.mar = (await mer([S.A], jour))[0]; } catch { D.mar = null; } }
+}
+async function propose() {
+  if (!S.A) { etat('Place d\'abord la mise à l\'eau.'); return; }
+  if (S.mode === 'ab' && !S.B) { etat('Place aussi l\'arrivée B.'); return; }
+  $('bProp').disabled = true;
+  try {
+    etat('Prévisions AROME…');
+    const centre = S.mode === 'ab' ? [(S.A[0] + S.B[0]) / 2, (S.A[1] + S.B[1]) / 2] : S.A;
+    await chargeMeteo(centre);
+    props = [];
+    if (S.eau === 'mer') {
+      etat('Trait de côte (OpenStreetMap)…');
+      const demi = S.mode === 'ab' ? distKm(S.A, S.B) * 500 + 2000 : Math.min(12000, kmVise() * 500 + 1500);
+      D.cote = await cote(centre, demi / 1000 * 1.45);
+      etat('Calcul des itinéraires…');
+      await new Promise(r => setTimeout(r, 30));
+      D.G = grille(D.cote.ways, centre, demi);
+      if (D.G) {
+        if (S.mode === 'ab') { const p = trajet(D.G, S.A, S.B); if (p) props.push({ nom: 'Trajet le long de la côte', pts: p }); }
+        else props = propositions(D.G, S.A, kmVise(), D.cote, D.cote.iles);
+      }
+    } else { D.G = null; D.cote = null; }
+    if (!props.length) {
+      etat('');
+      $('propos').hidden = false;
+      $('listeProp').innerHTML = `<p class="aide">${S.eau === 'mer' ? 'Je n\'ai pas trouvé d\'itinéraire automatique ici.' : 'En rivière et sur lac, je ne trace pas encore automatiquement.'} Dessine ton parcours : touche « Dessiner », puis touche la carte point par point.</p>`;
+      $('outils').hidden = false; modeEdition(true, true);
+      if (S.mode === 'ab') ed.set([S.A, S.B]); else ed.set([S.A]);
+      return;
+    }
+    // Meilleur départ et meilleur sens pour chaque itinéraire
+    for (const p of props) { p.km = longueurKm(p.pts); p.best = meilleur(p.pts, D.met, D.mar, lim(), D.G)[0] || null; }
+    const ord = p => p.best ? p.best.p : 1e9;
+    props.sort((a, b) => ord(a) - ord(b));
+    afficheProps(0);
+    choisitProp(0);
+    etat('');
+  } catch (e) { etat(`Problème : ${e.message}`); }
+  $('bProp').disabled = false;
+}
+function afficheProps(sel) {
+  $('propos').hidden = false;
+  $('listeProp').innerHTML = props.map((p, i) => {
+    const b = p.best, n = b ? niveau(b.max) : 'bad';
+    return `<button class="choix" data-i="${i}" aria-pressed="${i === sel}"><b>${esc(p.nom)}</b><span class="tag ${n}">${b ? NIV[n] : 'Hors créneau'}</span>
+      <small>${fmt(p.km, 1)} km · ${b ? 'départ conseillé ' + hTxt(b.hDep) + (b.inverse ? ' · dans l\'autre sens' : '') : 'trop long pour la journée'}</small></button>`;
+  }).join('');
+}
+$('listeProp').addEventListener('click', e => { const b = e.target.closest('.choix'); if (b && props.length) { choisitProp(+b.dataset.i); afficheProps(+b.dataset.i); } });
+function choisitProp(i) {
+  const p = props[i]; if (!p) return;
+  const pts = p.best?.inverse ? p.pts.slice().reverse() : p.pts;
+  if (p.best) $('heure').value = hTxt(p.best.hDep);
+  S.nom = p.nom; ed.set(pts); S.trace = pts.map(q => q.map(x => +x.toFixed(5))); garde();
+  $('outils').hidden = false; modeEdition(false, false);
+  map.fitBounds(L.latLngBounds(pts).pad(0.15));
+  analyse();
+}
+
+// ---------- Édition du tracé ----------
+const ed = editeur(map, pts => { S.trace = pts.map(q => q.map(x => +x.toFixed(5))); garde(); analyse(); });
+function modeEdition(modif, dessin) {
+  ed.actif(modif); ed.dessin(dessin);
+  $('bModif').setAttribute('aria-pressed', String(modif && !dessin));
+  $('bDessin').setAttribute('aria-pressed', String(dessin));
+  dessineTrace();
+}
+$('bModif').addEventListener('click', () => modeEdition($('bModif').getAttribute('aria-pressed') !== 'true', false));
+$('bDessin').addEventListener('click', () => { const on = $('bDessin').getAttribute('aria-pressed') !== 'true'; modeEdition(true, on); if (on && !ed.pts.length && S.A) ed.set([S.A]); });
+$('bAnnul').addEventListener('click', () => ed.annuler());
+$('bVider').addEventListener('click', () => { ed.vider(); modeEdition(true, true); if (S.A) ed.set([S.A]); });
+$('bGPX').addEventListener('click', async () => {
+  if (ed.pts.length < 2) return;
+  const pauses = (D.cote?.plages || []).filter(b => ed.pts.some(p => distKm(p, b.p) < 0.4)).slice(0, 10);
+  const nom = `${S.nom} ${$('jour').value}`;
+  const r = await envoyer(nom, versGPX(nom, ed.pts, pauses));
+  etat(r === 'partage' ? 'GPX partagé.' : r === 'telechargement' ? 'GPX enregistré dans tes téléchargements.' : '');
+});
+
+// ---------- Analyse et synthèse ----------
+async function chargeEtAnalyse() { if (!S.A) return; try { etat('Prévisions…'); await chargeMeteo(S.A); etat(''); analyse(); } catch (e) { etat(`Météo indisponible : ${e.message}`); } }
+function reanalyse() { if (D.met && ed.pts.length > 1) analyse(); }
+function analyse() {
+  const pts = ed.pts;
+  if (!D.met || pts.length < 2) { dessineTrace(); return; }
+  const e = evalue(pts, hDep(), D.met, D.mar, lim(), D.G);
+  D.res = e;
+  dessineTrace();
+  if (!e) {
+    $('synthese').hidden = false; $('synthese').className = 'card verdict warn';
+    $('synthese').innerHTML = '<p class="titre">Hors créneau</p><p>La sortie déborde de la journée prévue. Avance l\'heure de départ ou raccourcis le tracé.</p>';
+    return;
+  }
+  const l = lim(), n = niveau(e.max), T = e.tot, pc = x => Math.round(100 * x / T.km);
+  const best = meilleur(pts, D.met, D.mar, l, D.G).filter((o, i, a) => a.findIndex(x => Math.abs(x.hDep - o.hDep) < 1 && x.inverse === o.inverse) === i).slice(0, 3);
+  const vs = e.morceaux.map(m => m.v ?? 0), rs = e.morceaux.map(m => m.raf ?? 0), vg = e.morceaux.map(m => m.vag).filter(x => x != null);
+  const nu = e.morceaux.map(m => m.nuage).filter(x => x != null);
+  const raisons = [];
+  if (Math.max(...vs) > l.vent) raisons.push(`Vent moyen jusqu'à ${fmt(Math.max(...vs))} nœuds (ta limite : ${l.vent}).`);
+  if (Math.max(...rs) > l.raf) raisons.push(`Rafales jusqu'à ${fmt(Math.max(...rs))} nœuds (ta limite : ${l.raf}).`);
+  if (vg.length && Math.max(...vg) > l.vag) raisons.push(`Vagues jusqu'à ${fmt(Math.max(...vg), 1)} m (ta limite : ${fmt(l.vag, 1)}).`);
+  if (pc(T.face) >= 15) raisons.push(`${pc(T.face)} % du parcours vent de face${T.faceAbri ? `, dont ${pc(T.faceAbri)} % à l'abri de la côte` : ''}.`);
+  if (pc(T.sol) >= 15) raisons.push(`${pc(T.sol)} % du parcours avec le soleil de face (nébulosité prise en compte).`);
+  if (pc(T.contre) >= 15) raisons.push(`${pc(T.contre)} % du parcours avec le courant contre toi.`);
+  const terre = e.morceaux.filter(m => m.abri && (m.v ?? 0) >= 10);
+  if (terre.length) raisons.push('Vent de terre soutenu par endroits : mer plate près du bord, mais il pousse vers le large. Reste près de la côte.');
+  if (!deJour(D.met, pts[0], e.hDep) || !deJour(D.met, pts[0], e.hFin)) raisons.push('Départ ou retour de nuit : décale l\'heure.');
+  if (e.morceaux.some(m => m.pluie > 0.5)) raisons.push('Averses possibles.');
+  if (S.eau === 'mer' && !D.mar) raisons.push('Pas de données de mer ici : vérifie l\'état de mer sur Ifremer.');
+  const src = [...new Set(e.morceaux.map(m => m.src).filter(Boolean))];
+  if (src.includes('meteofrance_seamless')) raisons.push('Au-delà de la portée d\'AROME : prévision ARPEGE, moins précise. Refais l\'analyse 2 jours avant.');
+  if (e.km < l.dmin || e.km > l.dmax) raisons.push(`${fmt(e.km, 1)} km : hors de ta fourchette ${S.profil} (${l.dmin}–${l.dmax} km).`);
+  const b0 = best[0];
+  const conseil = b0 && (Math.abs(b0.hDep - hDep()) >= 0.5 || b0.inverse) && b0.p < e.p - 0.05
+    ? `Mieux : départ à ${hTxt(b0.hDep)}${b0.inverse ? ', dans l\'autre sens' : ''}.` : 'Bon choix d\'heure et de sens.';
+  const eauT = D.mar?.eauT?.find(x => x != null);
+  $('synthese').hidden = false;
+  $('synthese').className = `card verdict ${n}`;
+  $('synthese').innerHTML = `<p class="titre">${NIV[n]}</p>
+    <p>${esc(S.nom)} · ${fmt(e.km, 1)} km · départ ${hTxt(e.hDep)}, retour vers ${hTxt(e.hFin)} (${hhmm(e.hFin - e.hDep)} à ${l.vit} km/h, sans les pauses)</p>
+    <p class="conseil">${conseil}</p>
+    <div class="chiffres">
+      <div><b>${fmt(Math.min(...vs))}–${fmt(Math.max(...vs))} nd</b><span>vent ${e.morceaux[0].dir != null ? cardDe(e.morceaux[0].dir) : ''}, rafales ${fmt(Math.max(...rs))}</span></div>
+      <div><b>${pc(T.dos)} %</b><span>vent dans le dos</span></div>
+      <div><b>${vg.length ? fmt(Math.max(...vg), 1) + ' m' : '–'}</b><span>vagues max</span></div>
+      <div><b>${nu.length ? fmt(nu.reduce((a, b) => a + b, 0) / nu.length) + ' %' : '–'}</b><span>nuages${eauT != null ? ` · eau ${fmt(eauT)} °C` : ''}</span></div>
+    </div>
+    ${raisons.length ? `<ul>${raisons.map(r => `<li>${r}</li>`).join('')}</ul>` : '<p>Rien à signaler.</p>'}
+    ${best.length ? `<p class="groupe">Meilleurs départs</p>${best.map(o => `<button class="choix" data-h="${o.hDep}" data-inv="${o.inverse}"><b>${hTxt(o.hDep)}${o.inverse ? ' · autre sens' : ''}</b><span class="tag ${niveau(o.max)}">${NIV[niveau(o.max)]}</span></button>`).join('')}` : ''}`;
+  $('infoTrace').textContent = `${fmt(e.km, 1)} km · ${pts.length} points`;
+  tables(e);
+  // Curseur d'heure
+  $('barre').hidden = false;
+  $('hSlide').min = Math.max(0, Math.floor(e.hDep) - 1); $('hSlide').max = Math.min(23, Math.ceil(e.hFin) + 1);
+  $('hSlide').value = e.hDep; meteoCarte(+e.hDep);
+  liens();
+}
+$('synthese').addEventListener('click', ev => {
+  const b = ev.target.closest('.choix'); if (!b) return;
+  if (b.dataset.inv === 'true') ed.set(ed.pts.slice().reverse());
+  $('heure').value = hTxt(+b.dataset.h);
+  S.trace = ed.pts; garde(); analyse();
+});
+
+// Tracé coloré selon les conditions, avec des flèches de sens
+function dessineTrace() {
+  cTrace.clearLayers();
+  const e = D.res, pts = ed.pts;
+  if (pts.length < 2) return;
+  if (!e) { L.polyline(pts, { color: '#d6127e', weight: 4 }).addTo(cTrace); return; }
+  L.polyline(pts, { color: '#fff', weight: 9, opacity: 0.9, interactive: false }).addTo(cTrace);
+  for (const m of e.morceaux) {
+    L.polyline([m.a, m.b], { color: COUL[niveau(m.ratio)], weight: 5, interactive: false }).addTo(cTrace);
+  }
+  // Flèches de sens tous les ~800 m
+  let acc = 0;
+  for (const m of e.morceaux) {
+    acc += m.km;
+    if (acc >= 0.8) {
+      acc = 0;
+      const mid = [(m.a[0] + m.b[0]) / 2, (m.a[1] + m.b[1]) / 2];
+      L.marker(mid, { interactive: false, icon: L.divIcon({ className: '', iconSize: [16, 16], iconAnchor: [8, 8],
+        html: `<svg width="16" height="16" viewBox="-8 -8 16 16" style="transform:rotate(${m.cap}deg)"><path d="M0 -6 L5 5 L0 2 L-5 5Z" fill="#13242e" stroke="#fff" stroke-width="1.2"/></svg>` }) }).addTo(cTrace);
+    }
+  }
+  const pauses = (D.cote?.plages || []).filter(b => pts.some(p => distKm(p, b.p) < 0.4)).slice(0, 10);
+  for (const b of pauses) L.marker(b.p, { title: b.nom, icon: L.divIcon({ className: '', iconSize: [60, 18], iconAnchor: [30, 9], html: `<span class="chip" style="color:#a86200">${esc(b.nom.slice(0, 18))}</span>` }) }).addTo(cTrace);
+}
+
+// ---------- Météo sur la carte, à l'heure choisie ----------
+$('hSlide').addEventListener('input', e => meteoCarte(+e.target.value));
+const fleche = (deg, col, taille, txt) => L.divIcon({ className: '', iconSize: [44, 52], iconAnchor: [22, 22],
+  html: `<div class="wx"><svg width="44" height="44" viewBox="-22 -22 44 44" style="transform:rotate(${deg}deg)"><path d="M0 -${taille} L${taille * 0.55} ${taille * 0.35} L0 ${taille * 0.1} L-${taille * 0.55} ${taille * 0.35}Z" fill="${col}" stroke="#fff" stroke-width="1.5"/></svg><div>${txt}</div></div>` });
+let soleilM = null, solH = null;
+function meteoCarte(h) {
+  cMeteo.clearLayers();
+  $('hLabel').textContent = hTxt(h);
+  const hi = Math.min(23, Math.floor(h)), l = lim();
+  // Vent : flèche dans le sens où il souffle, couleur selon ta limite
+  D.grilleVent?.forEach((s, k) => {
+    const v = s.v[hi], d = s.dir[hi]; if (v == null || d == null) return;
+    const col = COUL[niveau(Math.max(v / l.vent, (s.raf[hi] ?? 0) / l.raf))];
+    L.marker(D.grillePts[k], { interactive: false, icon: fleche(d + 180, col, 8 + Math.min(10, v / 2), `${fmt(v)}<small> nd</small>`) }).addTo(cMeteo);
+  });
+  // Mer près de la mise à l'eau : vagues et courant
+  if (D.mar && S.A) {
+    const vag = D.mar.vag?.[hi], cv = D.mar.cv?.[hi], cd = D.mar.cd?.[hi];
+    const p = decale(S.A, 135, 350);
+    if (vag != null) L.marker(p, { interactive: false, icon: L.divIcon({ className: '', iconSize: [90, 20], iconAnchor: [45, -14], html: `<span class="chip" style="color:${COUL[niveau(vag / l.vag)]}">vagues ${fmt(vag, 1)} m</span>` }) }).addTo(cMeteo);
+    if (cv != null && cv >= 0.3) L.marker(decale(p, 90, 500), { interactive: false, icon: fleche(cd, '#1b6fa8', 9, `<span style="color:#1b6fa8">${fmt(cv, 1)} km/h</span>`) }).addTo(cMeteo);
+  }
+  // Bateau : où tu es à cette heure-là
+  const e = D.res;
+  if (e) {
+    const m = e.morceaux.find(x => h >= x.t && h < x.t + x.km / l.vit) || (h >= e.hFin ? e.morceaux[e.morceaux.length - 1] : null);
+    if (m) {
+      const f = Math.max(0, Math.min(1, (h - m.t) / (m.km / l.vit)));
+      const p = [m.a[0] + (m.b[0] - m.a[0]) * f, m.a[1] + (m.b[1] - m.a[1]) * f];
+      L.circleMarker(p, { radius: 9, color: '#fff', weight: 3, fillColor: '#d6127e', fillOpacity: 1, interactive: false }).addTo(cMeteo);
+    }
+  }
+  solH = h; placeSoleil();
+  // Légende de l'heure
+  const met = D.met; if (!met) return;
+  const s = soleil(met.t0 + h * 36e5, S.A[0], S.A[1]);
+  const mm = D.mar;
+  $('legende').innerHTML = [
+    met.v[hi] != null ? `Vent <b>${fmt(met.v[hi])} nd</b> ${cardDe(met.dir[hi])} (rafales ${fmt(met.raf[hi])})` : '',
+    mm?.vag?.[hi] != null ? `Vagues <b>${fmt(mm.vag[hi], 1)} m</b>` : '',
+    mm?.cv?.[hi] != null ? `Courant <b>${fmt(mm.cv[hi], 1)} km/h</b> vers ${card(mm.cd[hi])}` : '',
+    s.alt > 0 ? `Soleil <b>${card(s.az)}</b> à ${fmt(s.alt)}°` : s.alt > -6 ? 'Soleil sous l\'horizon (aube ou crépuscule)' : 'Nuit',
+    met.nuage[hi] != null ? `Nuages <b>${fmt(met.nuage[hi])} %</b>` : ''
+  ].filter(Boolean).join(' · ');
+}
+// Soleil : placé au bord de la carte, dans sa direction, plus pâle s'il y a des nuages
+function placeSoleil() {
+  if (soleilM) { map.removeLayer(soleilM); soleilM = null; }
+  if (solH == null || !D.met || !S.A) return;
+  const s = soleil(D.met.t0 + solH * 36e5, S.A[0], S.A[1]); if (s.alt <= 0) return;
+  const nu = D.met.nuage[Math.min(23, Math.floor(solH))] ?? 0, sz = map.getSize();
+  const r = Math.min(sz.x, sz.y) / 2 - 28, c = map.latLngToContainerPoint(map.getCenter());
+  const pt = L.point(c.x + Math.sin(s.az * Math.PI / 180) * r, c.y - Math.cos(s.az * Math.PI / 180) * r);
+  soleilM = L.marker(map.containerPointToLatLng(pt), { interactive: false, icon: L.divIcon({ className: '', iconSize: [40, 40], iconAnchor: [20, 20],
+    html: `<svg width="40" height="40" viewBox="-20 -20 40 40" style="opacity:${1 - nu / 130}"><g stroke="#e8a300" stroke-width="3" stroke-linecap="round">${[0, 45, 90, 135, 180, 225, 270, 315].map(a => `<line x1="0" y1="-13" x2="0" y2="-18" transform="rotate(${a})"/>`).join('')}</g><circle r="9" fill="#ffc94d" stroke="#e8a300" stroke-width="2"/></svg>` }) }).addTo(map);
+}
+
+// ---------- Tableaux détaillés ----------
+function tables(e) {
+  // Regroupe les morceaux consécutifs aux conditions identiques
+  const grp = [];
+  for (const m of e.morceaux) {
+    const cle = `${m.vent}|${m.abri}|${m.cour}|${m.solFace}|${niveau(m.ratio)}`, g = grp[grp.length - 1];
+    if (g && g.cle === cle) { g.km += m.km; g.caps.push(m.cap); } else grp.push({ cle, m, km: m.km, caps: [m.cap], debut: m.debutKm });
+  }
+  const VT = { face: 'de face', dos: 'dans le dos', travers: 'de travers' };
+  $('tMorceaux').innerHTML = `<thead><tr><th>Du km</th><th>Heure</th><th>Cap</th><th>Vent</th><th>Courant</th><th>Soleil</th><th>État</th></tr></thead><tbody>` +
+    grp.map(g => `<tr><td>${fmt(g.debut, 1)} → ${fmt(g.debut + g.km, 1)}</td><td>${hTxt(g.m.t)}</td><td>${card(g.caps[0])}</td>
+      <td>${fmt(g.m.v)} nd ${VT[g.m.vent] || ''}${g.m.abri ? ', abrité' : ''}</td><td>${g.m.cour ? (g.m.cour === 'contre' ? 'contre' : 'porteur') : '–'}</td>
+      <td>${g.m.solFace ? 'de face' : g.m.solGene > 0 ? 'voilé' : '–'}</td><td><span class="tag ${niveau(g.m.ratio)}">${NIV[niveau(g.m.ratio)]}</span></td></tr>`).join('') + '</tbody>';
+  const met = D.met, mm = D.mar, rows = [];
+  for (let h = 6; h < Math.min(22, met.time.length); h++) {
+    const r = conditions(met, mm, h, null, lim(), S.A, D.G);
+    rows.push(`<tr><td>${met.time[h].slice(11, 16)}</td><td>${fmt(r.v)} (${fmt(r.raf)}) ${r.dir != null ? card(r.dir) : ''}</td><td>${fmt(r.nuage)} %</td>
+      <td>${r.vag == null ? '–' : fmt(r.vag, 1) + ' m'}</td><td>${r.cv == null ? '–' : fmt(r.cv, 1) + ' → ' + card(r.cd)}</td><td>${r.sol.alt > 0 ? card(r.sol.az) + ' ' + fmt(r.sol.alt) + '°' : 'nuit'}</td></tr>`);
+  }
+  $('tHeures').innerHTML = `<thead><tr><th>Heure</th><th>Vent nd (rafales)</th><th>Nuages</th><th>Vagues</th><th>Courant km/h</th><th>Soleil</th></tr></thead><tbody>${rows.join('')}</tbody>`;
+  const ex = extremes(met, mm?.niv);
+  const srcs = [...new Set(met.src.filter(Boolean))].map(m => NOMS[m]).join(', ');
+  $('maree').textContent = (ex.length ? `Marée (modèle, indicatif à ±1 h) : ${ex.map(x => `${x.type} vers ${x.t}`).join(', ')}. Confirme sur le SHOM. ` : '') + `Vent : ${srcs || '–'}.`;
+}
+function liens() {
+  const [la, lo] = S.A || [S.view[0], S.view[1]];
+  $('liens').innerHTML = [
+    ['Windguru', 'https://www.windguru.cz/'], ['Ifremer (état de mer)', 'https://marc.ifremer.fr/'],
+    ['Windy à cet endroit', `https://www.windy.com/?${la},${lo},11`], ['Marées SHOM', 'https://maree.shom.fr/'],
+    ['Kayakalo (mises à l\'eau)', 'https://www.kayakalo.fr/interface/accueil.php'], ['Météo marine', 'https://meteofrance.com/meteo-marine']
+  ].map(([t, u]) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`).join('');
+}
+
+// ---------- Démarrage ----------
+montreLim(); $('kmBox').hidden = S.mode === 'ab'; dessinePoints(); peintRayon(); liens();
+if (S.trace && S.trace.length > 1) { ed.set(S.trace); $('outils').hidden = false; dessineTrace(); chargeEtAnalyse(); }

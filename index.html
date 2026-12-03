@@ -9,28 +9,61 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="top">
   <h1>Sortie kayak</h1>
-  <p>Vent AROME, mer, marée et soleil : la synthèse pour choisir le jour, l'heure et le sens.</p>
+  <span id="etat" class="etat" role="status"></span>
 </header>
 
+<div id="carte"></div>
+<div class="barre" id="barre" hidden>
+  <label class="heure"><span id="hLabel">10:00</span>
+    <input type="range" id="hSlide" min="6" max="21" step="0.25" value="10" aria-label="Heure affichée sur la carte">
+  </label>
+  <p class="legende" id="legende"></p>
+</div>
+
 <main>
-  <!-- 1. Profil -->
-  <section class="card">
-    <h2>1. Qui part ?</h2>
-    <div class="seg" id="profil">
-      <button data-v="famille">Famille</button>
-      <button data-v="solo">Solo</button>
+  <section id="synthese" class="card verdict" hidden></section>
+
+  <section id="outils" class="card" hidden>
+    <h2>Ajuster le tracé</h2>
+    <p class="aide">Fais glisser un point pour le déplacer. Fais glisser un petit rond pour ajouter un point. Touche un point pour le supprimer.</p>
+    <div class="ligne">
+      <button class="btn2" id="bModif" aria-pressed="false">Modifier</button>
+      <button class="btn2" id="bDessin" aria-pressed="false">Dessiner</button>
+      <button class="btn2" id="bAnnul">Annuler</button>
+      <button class="btn2" id="bVider">Effacer</button>
     </div>
-    <div class="seg" id="eau">
-      <button data-v="mer">Mer</button>
-      <button data-v="riviere">Rivière</button>
-      <button data-v="lac">Lac</button>
+    <p class="aide" id="infoTrace"></p>
+    <button class="btn" id="bGPX">Envoyer à ma montre (GPX)</button>
+    <details class="aide garmin">
+      <summary>Comment l'envoyer sur la Fenix 5</summary>
+      <ol>
+        <li>Touche « Envoyer à ma montre » et choisis <b>Connect</b> (Garmin Connect) dans le menu de partage. S'il n'apparaît pas, enregistre le fichier puis, sur connect.garmin.com : Entraînement et planification, Parcours, Importer.</li>
+        <li>Dans Garmin Connect, ouvre le parcours puis « Envoyer vers l'appareil », et synchronise la montre.</li>
+        <li>Sur la Fenix 5 : lance ton activité, puis dans le menu, Navigation, Parcours. Les intitulés peuvent varier légèrement selon la version.</li>
+      </ol>
+    </details>
+  </section>
+
+  <section id="propos" class="card" hidden>
+    <h2>Itinéraires proposés</h2>
+    <div id="listeProp"></div>
+  </section>
+
+  <section class="card">
+    <h2>Ma sortie</h2>
+    <div class="seg" id="profil"><button data-v="famille">Famille</button><button data-v="solo">Solo</button></div>
+    <div class="seg" id="eau"><button data-v="mer">Mer</button><button data-v="riviere">Rivière</button><button data-v="lac">Lac</button></div>
+    <div class="seg" id="mode"><button data-v="ar">Boucle ou aller-retour</button><button data-v="ab">Trajet A → B</button></div>
+    <div class="grid3">
+      <label>Jour<input type="date" id="jour"></label>
+      <label>Départ<input type="time" id="heure" step="900"></label>
+      <label id="kmBox">Distance (km)<input type="number" id="km" min="1" step="0.5" inputmode="decimal"></label>
     </div>
     <details class="reglages">
       <summary>Mes limites pour ce profil</summary>
@@ -46,74 +79,35 @@
     </details>
   </section>
 
-  <!-- 2. Lieu -->
   <section class="card">
-    <h2>2. Où ?</h2>
-    <div class="seg" id="mode">
-      <button data-v="boucle">Boucle ou aller-retour</button>
-      <button data-v="trajet">Trajet A → B (2 voitures)</button>
-    </div>
-    <p class="aide" id="aideCarte">Touche la carte pour placer la mise à l'eau.</p>
-    <div class="seg petit" id="placer" hidden>
-      <button data-v="A">Placer A (mise à l'eau)</button>
-      <button data-v="B">Placer B (sortie)</button>
-    </div>
-    <div id="carte"></div>
-    <div class="ligne">
-      <button class="btn2" id="geo">Ma position</button>
-      <span id="infoLieu" class="aide"></span>
-    </div>
-    <label id="distBox">Distance prévue (km)<input type="number" id="dist" min="1" step="0.5"></label>
+    <h2>Où partir ?</h2>
+    <p class="aide">Toucher la carte place :</p>
+    <div class="seg petit" id="placer"><button data-v="home">Maison</button><button data-v="A">Mise à l'eau</button><button data-v="B">Arrivée B</button></div>
+    <div class="ligne"><button class="btn2" id="geo">Ma position</button><span class="aide" id="infoLieu"></span></div>
+    <h3>Mises à l'eau depuis la maison</h3>
+    <div class="seg" id="rayon"><button data-v="20">20 min</button><button data-v="40">40 min</button><button data-v="60">1 h</button></div>
+    <div id="listeSpots"></div>
+    <button class="btn" id="bProp">Proposer un itinéraire</button>
   </section>
 
-  <!-- 3. Quand -->
+  <details class="card plus">
+    <summary><h2>Analyse morceau par morceau</h2></summary>
+    <div class="scroll"><table id="tMorceaux" class="stack"></table></div>
+  </details>
+  <details class="card plus">
+    <summary><h2>Heure par heure et marée</h2></summary>
+    <div class="scroll"><table id="tHeures"></table></div>
+    <p class="aide" id="maree"></p>
+  </details>
+
   <section class="card">
-    <h2>3. Quand ?</h2>
-    <div class="grid2">
-      <label>Jour<input type="date" id="jour"></label>
-      <label>Heure de départ<input type="time" id="heure" step="1800"></label>
-    </div>
-    <p class="aide" id="duree"></p>
-    <button class="btn" id="go">Analyser la sortie</button>
-    <p class="aide" id="etat" role="status"></p>
+    <h2>Vérifier ailleurs</h2>
+    <div class="liens" id="liens"></div>
   </section>
-
-  <!-- 4. Synthèse -->
-  <section id="res" hidden>
-    <div class="card verdict" id="verdict"></div>
-    <div class="card">
-      <h2>Le sens conseillé</h2>
-      <div class="rose-wrap">
-        <svg id="rose" viewBox="-130 -130 260 260" aria-label="Rose : vent, courant et soleil"></svg>
-        <ul class="legende">
-          <li><i class="k vent"></i>Vent (d'où il vient)</li>
-          <li><i class="k cour"></i>Courant (où il porte)</li>
-          <li><i class="k sol"></i>Soleil pendant la sortie</li>
-          <li><i class="k route"></i>Ton cap</li>
-        </ul>
-      </div>
-      <div id="sens"></div>
-    </div>
-    <div class="card">
-      <h2>Meilleures heures de départ ce jour-là</h2>
-      <div id="creneaux"></div>
-    </div>
-    <div class="card">
-      <h2>Heure par heure</h2>
-      <div class="scroll"><table id="tab"></table></div>
-      <p class="aide" id="maree"></p>
-      <p class="aide" id="sources"></p>
-    </div>
-    <div class="card">
-      <h2>Vérifier ailleurs</h2>
-      <div class="liens" id="liens"></div>
-    </div>
-  </section>
-
-  <p class="note">Aide à la décision : elle ne remplace ni le bulletin météo marine officiel ni ton jugement sur place.</p>
+  <p class="note">Aide à la décision. Le tracé proposé ne connaît ni les rochers isolés ni les zones interdites : vérifie-le sur une carte marine. Vent : Météo-France (AROME) via Open-Meteo · Mer : Open-Meteo Marine · Carte et côtes : © contributeurs OpenStreetMap.</p>
 </main>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="app.js"></script>
+<script type="module" src="js/main.js"></script>
 </body>
 </html>
