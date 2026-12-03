@@ -2,7 +2,8 @@
 import { distKm, cap, card, cardDe, longueurKm, fmt, esc, load, save, ymd, pad, hhmm, decale, soleil } from './util.js';
 import { vent, mer, extremes, NOMS } from './meteo.js';
 import { cote, candidats, natureEau, tempsVoiture } from './osm.js';
-import { grille, propositions, trajet } from './route.js';
+import { grille, grilleTuiles, propositions, trajet } from './route.js';
+import { zoneMer } from './tuiles.js';
 import { evalue, meilleur, conditions, niveau, deJour, NIV, COUL } from './analyse.js';
 const suivi = t => { $('etat').textContent = t; };
 import { editeur } from './editeur.js';
@@ -199,17 +200,24 @@ async function propose() {
       etat('Trait de côte (OpenStreetMap)…');
       const dists = S.km ? [S.km] : [...new Set([lim().dmin, (lim().dmin + lim().dmax) / 2, lim().dmax].map(x => Math.round(x)))];
       const demi = S.mode === 'ab' ? distKm(S.A, S.B) * 500 + 2000 : Math.min(9000, Math.max(...dists) * 400 + 1500);
-      D.cote = await cote(centre, demi / 1000 * 1.2, suivi);
-      etat('Calcul des itinéraires…');
-      await new Promise(r => setTimeout(r, 30));
-      D.G = grille(D.cote.ways, centre, demi);
+      // Source principale : tuiles OpenFreeMap (rapides). En secours : serveur OpenStreetMap.
+      try {
+        const z = await zoneMer(centre, demi * 1.05, suivi);
+        etat('Calcul des itinéraires…'); await new Promise(r => setTimeout(r, 30));
+        D.cote = { plages: z.plages, iles: z.iles, ways: [] };
+        D.G = grilleTuiles(z, centre, demi);
+      } catch (e1) {
+        suivi('Tuiles indisponibles, essai avec OpenStreetMap…');
+        D.cote = await cote(centre, demi / 1000 * 1.2, suivi);
+        etat('Calcul des itinéraires…'); await new Promise(r => setTimeout(r, 30));
+        D.G = grille(D.cote.ways, centre, demi);
+      }
       if (D.G) {
         if (S.mode === 'ab') { const p = trajet(D.G, S.A, S.B); if (p) props.push({ nom: 'Trajet le long de la côte', pts: p }); }
         else {
           const vus = new Set();
           for (const k of dists) for (const p of propositions(D.G, S.A, k, D.cote, D.cote.iles)) {
             const cle = p.nom + Math.round(longueurKm(p.pts)); if (vus.has(cle)) continue; vus.add(cle);
-            if (!p.ile && dists.length > 1) p.nom += ` (${k} km)`;
             props.push(p);
           }
         }
@@ -229,7 +237,9 @@ async function propose() {
     for (const p of props) { p.km = longueurKm(p.pts); p.best = meilleur(p.pts, D.met, D.mar, lim(), D.G, true, heureFixe())[0] || null; }
     // À conditions égales, on préfère une distance au milieu de ta fourchette
     const mil = S.km || (lim().dmin + lim().dmax) / 2;
-    const ord = p => p.best ? p.best.p + 0.03 * Math.abs(p.km - mil) : 1e9;
+    // Hors de la fourchette : pénalité ; tour d'île : petit bonus (c'est souvent le plus joli)
+    const bas = S.km ? S.km * 0.8 : lim().dmin, haut = S.km ? S.km * 1.2 : lim().dmax;
+    const ord = p => p.best ? p.best.p + 0.03 * Math.abs(p.km - mil) + 0.3 * Math.max(0, bas - p.km, p.km - haut) - (p.ile ? 0.1 : 0) : 1e9;
     props.sort((a, b) => ord(a) - ord(b));
     props = props.slice(0, 6);
     afficheProps(0);
