@@ -111,14 +111,24 @@ function dijkstra(G, src, stop = -1, malus = null) {
   return { cout, long, prev };
 }
 const chemin = (D, i) => { const out = []; for (; i >= 0; i = D.prev[i]) out.push(i); return out.reverse(); };
-const enPoints = (G, cases) => simplifie(cases.map(G.ll), 20);
+
+// Peu de points, faciles à déplacer au doigt : on simplifie jusqu'à 30 points au plus
+export function pourEdition(pts) {
+  let tol = 25, out = simplifie(pts, tol);
+  while (out.length > 20 && tol < 400) { tol *= 1.4; out = simplifie(pts, tol); }
+  // Pas deux points à moins de 150 m l'un de l'autre (sauf départ et arrivée)
+  const garde = [out[0]];
+  for (let i = 1; i < out.length - 1; i++) if (distKm(garde[garde.length - 1], out[i]) > 0.15) garde.push(out[i]);
+  if (out.length > 1) garde.push(out[out.length - 1]);
+  return garde;
+}
 
 // Trajet d'un point A à un point B
 export function trajet(G, A, B) {
   const a = accroche(G, A), b = accroche(G, B);
   if (a < 0 || b < 0) return null;
   const D = dijkstra(G, a, b); if (D.prev[b] < 0 && a !== b) return null;
-  return [A, ...enPoints(G, chemin(D, b)), B];
+  return pourEdition([A, ...chemin(D, b).map(G.ll), B]);
 }
 
 // Passage par une suite de points (tour d'île)
@@ -151,13 +161,9 @@ export function propositions(G, A, km, cote, iles = []) {
     pris.push(c);
   }
   for (const c of pris) {
-    const aller = chemin(D, c.i);
-    const malus = new Uint8Array(G.N);
-    for (const i of aller) { const X = i % G.n, Y = (i / G.n) | 0; for (let oy = -2; oy <= 2; oy++) for (let ox = -2; ox <= 2; ox++) { const X2 = X + ox, Y2 = Y + oy; if (X2 >= 0 && Y2 >= 0 && X2 < G.n && Y2 < G.n) malus[Y2 * G.n + X2] = 1; } }
-    const R = dijkstra(G, c.i, a, malus);
-    const retour = R.prev[a] >= 0 ? chemin(R, a) : aller.slice().reverse();
-    const pts = [A, ...simplifie([...aller, ...retour.slice(1)].map(G.ll), 20), A];
-    res.push({ nom: `Le long de la côte vers ${cardL(cap(A, G.ll(c.i)))}`, pts });
+    // On ne garde que l'aller : le retour se fait par le même chemin (modifier l'un modifie l'autre)
+    const pts = pourEdition([A, ...chemin(D, c.i).map(G.ll)]);
+    res.push({ nom: `Aller-retour vers ${cardL(cap(A, G.ll(c.i)))}`, pts, ar: true });
   }
   // 2. Tours d'îles proches (petites îles, à portée de la distance visée)
   const ilots = (G.ilots || (cote?.ways || []).filter(w => w.closed && w.pts.length > 3).map(w => {
@@ -179,7 +185,7 @@ export function propositions(G, A, km, cote, iles = []) {
     }
     let k0 = 0; tour.forEach((p, k) => { if (distKm(A, p) < distKm(A, tour[k0])) k0 = k; });
     const ordre = [...tour.slice(k0), ...tour.slice(0, k0), tour[k0]];
-    const pts = via(G, [A, ...ordre, A]);
+    const pts0 = via(G, [A, ...ordre, A]); const pts = pts0 && pourEdition(pts0);
     if (!pts) continue;
     const nomIle = iles.find(i => distKm(i.p, o.c) < Math.max(0.3, Math.sqrt(o.aire) / 1000))?.nom;
     res.push({ nom: nomIle ? `Tour de ${nomIle}` : `Tour de l'île à ${Math.round(distKm(A, o.c) * 10) / 10} km`, pts, ile: true });

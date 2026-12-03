@@ -17,11 +17,13 @@ const DEF = {
 const st = load('kayak.v2', {});
 const S = {
   profil: st.profil || 'famille', eau: st.eau || 'mer', mode: st.mode || 'ar', placer: st.home ? 'A' : 'home',
-  home: st.home || null, A: st.A || null, B: st.B || null, km: st.km || null, trace: st.trace || null, nom: st.nom || 'Ma sortie',
+  home: st.home || null, A: st.A || null, B: st.B || null, km: st.km || null, trace: st.trace || null, ar: !!st.ar, nom: st.nom || 'Ma sortie',
   rayon: null, view: st.view || [47.2, -1.5, 6], lim: load('kayak.limites', JSON.parse(JSON.stringify(DEF)))
 };
-const garde = () => save('kayak.v2', { profil: S.profil, eau: S.eau, mode: S.mode, home: S.home, A: S.A, B: S.B, km: S.km, trace: S.trace, nom: S.nom, view: S.view });
+const garde = () => save('kayak.v2', { profil: S.profil, eau: S.eau, mode: S.mode, home: S.home, A: S.A, B: S.B, km: S.km, trace: S.trace, ar: S.ar, nom: S.nom, view: S.view });
 const lim = () => S.lim[S.profil];
+// Tracé complet : en aller-retour, on n'édite que l'aller ; le retour suit le même chemin
+const complet = p => S.ar && p.length > 1 ? [...p, ...p.slice(0, -1).reverse()] : p;
 const etat = t => { $('etat').textContent = t || ''; };
 // Données chargées pour l'analyse en cours
 const D = { hChoix: null, met: null, mar: null, G: null, cote: null, grilleVent: null, grillePts: [], merPts: [], merSeries: [], res: null };
@@ -230,7 +232,7 @@ async function propose() {
         : S.eau === 'mer' ? 'Je n\'ai pas trouvé d\'itinéraire automatique ici.' : 'En rivière et sur lac, je ne trace pas encore automatiquement.';
       $('listeProp').innerHTML = `<p class="aide">${pourquoi} En attendant, la météo est sur la carte, et tu peux dessiner ton parcours : touche « Dessiner », puis touche la carte point par point.</p>`;
       $('outils').hidden = false; modeEdition(true, true);
-      if (S.mode === 'ab') ed.set([S.A, S.B]); else ed.set([S.A]);
+      S.ar = false; majAR(); if (S.mode === 'ab') ed.set([S.A, S.B]); else ed.set([S.A]);
       return;
     }
     // Meilleur départ et meilleur sens pour chaque itinéraire
@@ -279,7 +281,8 @@ function afficheProps(sel) {
 $('listeProp').addEventListener('click', e => { const b = e.target.closest('.choix'); if (b && props.length) { choisitProp(+b.dataset.i); afficheProps(+b.dataset.i); } });
 function choisitProp(i) {
   const p = props[i]; if (!p) return;
-  const pts = p.best?.inverse ? p.pts.slice().reverse() : p.pts;
+  S.ar = !!p.ar; majAR();
+  const pts = p.best?.inverse && !p.ar ? p.pts.slice().reverse() : p.pts;
   D.hChoix = p.best ? p.best.hDep : null;
   S.nom = p.nom; ed.set(pts); S.trace = pts.map(q => q.map(x => +x.toFixed(5))); garde();
   $('outils').hidden = false; modeEdition(false, false);
@@ -288,7 +291,12 @@ function choisitProp(i) {
 }
 
 // ---------- Édition du tracé ----------
-const ed = editeur(map, pts => { D.hChoix = null; S.trace = pts.map(q => q.map(x => +x.toFixed(5))); garde(); analyse(); });
+const ed = editeur(map, pts => { D.hChoix = null; S.trace = pts.map(q => q.map(x => +x.toFixed(5))); garde(); analyse(); },
+  pts => { // pendant le déplacement : le tracé suit le doigt, l'analyse se refait au lâcher
+    cTrace.clearLayers(); L.polyline(complet(pts), { color: '#d6127e', weight: 4, opacity: 0.8, interactive: false }).addTo(cTrace);
+  });
+function majAR() { $('bAR').setAttribute('aria-pressed', String(S.ar)); }
+$('bAR').addEventListener('click', () => { S.ar = !S.ar; majAR(); garde(); D.hChoix = null; analyse(); });
 function modeEdition(modif, dessin) {
   ed.actif(modif); ed.dessin(dessin);
   $('bModif').setAttribute('aria-pressed', String(modif && !dessin));
@@ -301,9 +309,10 @@ $('bAnnul').addEventListener('click', () => ed.annuler());
 $('bVider').addEventListener('click', () => { ed.vider(); modeEdition(true, true); if (S.A) ed.set([S.A]); });
 $('bGPX').addEventListener('click', async () => {
   if (ed.pts.length < 2) return;
-  const pauses = (D.cote?.plages || []).filter(b => ed.pts.some(p => distKm(p, b.p) < 0.4)).slice(0, 10);
+  const tout = complet(ed.pts);
+  const pauses = (D.cote?.plages || []).filter(b => tout.some(p => distKm(p, b.p) < 0.4)).slice(0, 10);
   const nom = `${S.nom} ${$('jour').value}`;
-  const r = await envoyer(nom, versGPX(nom, ed.pts, pauses));
+  const r = await envoyer(nom, versGPX(nom, tout, pauses));
   etat(r === 'partage' ? 'GPX partagé.' : r === 'telechargement' ? 'GPX enregistré dans tes téléchargements.' : '');
 });
 
@@ -311,7 +320,7 @@ $('bGPX').addEventListener('click', async () => {
 async function chargeEtAnalyse() { if (!S.A) return; try { etat('Prévisions…'); await chargeMeteo(S.A); etat(''); analyse(); } catch (e) { etat(`Météo indisponible : ${e.message}`); } }
 function reanalyse() { if (D.met && ed.pts.length > 1) analyse(); }
 function analyse() {
-  const pts = ed.pts;
+  const pts = complet(ed.pts);
   if (!D.met || pts.length < 2) { dessineTrace(); return; }
   if (heureFixe() == null && D.hChoix == null) D.hChoix = meilleur(pts, D.met, D.mar, lim(), D.G, false)[0]?.hDep ?? 10;
   const e = evalue(pts, hDep(), D.met, D.mar, lim(), D.G);
@@ -359,7 +368,7 @@ function analyse() {
     </div>
     ${raisons.length ? `<ul>${raisons.map(r => `<li>${r}</li>`).join('')}</ul>` : '<p>Rien à signaler.</p>'}
     ${best.length ? `<p class="groupe">Meilleurs départs</p>${best.map(o => `<button class="choix" data-h="${o.hDep}" data-inv="${o.inverse}"><b>${hTxt(o.hDep)}${o.inverse ? ' · autre sens' : ''}</b><span class="tag ${niveau(o.max)}">${NIV[niveau(o.max)]}</span></button>`).join('')}` : ''}`;
-  $('infoTrace').textContent = `${fmt(e.km, 1)} km · ${pts.length} points`;
+  $('infoTrace').textContent = `${fmt(e.km, 1)} km${S.ar ? ' aller-retour' : ''} · ${ed.pts.length} points à déplacer`;
   tables(e);
   // Curseur d'heure
   $('barre').hidden = false;
@@ -369,7 +378,7 @@ function analyse() {
 }
 $('synthese').addEventListener('click', ev => {
   const b = ev.target.closest('.choix'); if (!b) return;
-  if (b.dataset.inv === 'true') ed.set(ed.pts.slice().reverse());
+  if (b.dataset.inv === 'true' && !S.ar) ed.set(ed.pts.slice().reverse());
   if (heureFixe() != null) $('heure').value = hTxt(+b.dataset.h); else D.hChoix = +b.dataset.h;
   majAuto(); S.trace = ed.pts; garde(); analyse();
 });
@@ -377,7 +386,7 @@ $('synthese').addEventListener('click', ev => {
 // Tracé coloré selon les conditions, avec des flèches de sens
 function dessineTrace() {
   cTrace.clearLayers();
-  const e = D.res, pts = ed.pts;
+  const e = D.res, pts = complet(ed.pts);
   if (pts.length < 2) return;
   if (!e) { L.polyline(pts, { color: '#d6127e', weight: 4 }).addTo(cTrace); return; }
   L.polyline(pts, { color: '#fff', weight: 9, opacity: 0.9, interactive: false }).addTo(cTrace);
@@ -491,5 +500,6 @@ function liens() {
 
 // ---------- Démarrage ----------
 montreLim(); $('kmBox').hidden = S.mode === 'ab'; dessinePoints(); peintRayon(); liens();
+majAR();
 if (S.trace && S.trace.length > 1) { ed.set(S.trace); $('outils').hidden = false; dessineTrace(); chargeEtAnalyse(); }
 window.__pret = true;

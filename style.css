@@ -76,7 +76,7 @@ th{font-weight:600;color:var(--mute);font-size:13px}
 .liens a{color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;text-decoration:none;font-weight:600}
 .note{font-size:13px;color:var(--mute);text-align:center;margin-top:20px}
 /* Éléments dessinés sur la carte */
-.pt{width:22px;height:22px;border-radius:50%;background:#fff;border:3px solid #d6127e;box-shadow:0 1px 3px #0006}
+.pt{width:18px;height:18px;margin:2px;border-radius:50%;background:#fff;border:3px solid #d6127e;box-shadow:0 1px 3px #0006}
 .mi{width:14px;height:14px;margin:4px;border-radius:50%;background:#d6127e;opacity:.55;border:2px solid #fff}
 .pin{width:30px;height:30px;border-radius:50%;color:#fff;font:800 14px Overpass,sans-serif;display:grid;place-items:center;border:2px solid #fff;box-shadow:0 1px 4px #0006}
 .wx{font:700 12px Overpass,sans-serif;color:#13242e;text-align:center;line-height:1;text-shadow:0 0 3px #fff,0 0 3px #fff}
