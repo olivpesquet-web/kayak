@@ -236,7 +236,12 @@ async function propose() {
       return;
     }
     // Meilleur départ et meilleur sens pour chaque itinéraire
-    for (const p of props) { p.km = longueurKm(p.pts); p.best = meilleur(p.pts, D.met, D.mar, lim(), D.G, true, heureFixe())[0] || null; }
+    // Trajet A → B : le sens reste celui que tu as choisi ; l'autre sens n'est qu'une suggestion
+    const libre = S.mode !== 'ab';
+    for (const p of props) {
+      p.km = longueurKm(p.pts); p.best = meilleur(p.pts, D.met, D.mar, lim(), D.G, libre, heureFixe())[0] || null;
+      if (!libre) { const r = meilleur(p.pts.slice().reverse(), D.met, D.mar, lim(), D.G, false, heureFixe())[0]; p.alt = r ? { ...r, inverse: true } : null; }
+    }
     // À conditions égales, on préfère une distance au milieu de ta fourchette
     const mil = S.km || (lim().dmin + lim().dmax) / 2;
     // Hors de la fourchette : pénalité ; tour d'île : petit bonus (c'est souvent le plus joli)
@@ -275,7 +280,7 @@ function afficheProps(sel) {
   $('listeProp').innerHTML = props.map((p, i) => {
     const b = p.best, n = b ? niveau(b.max) : 'bad';
     return `<button class="choix" data-i="${i}" aria-pressed="${i === sel}"><b>${esc(p.nom)}</b><span class="tag ${n}">${b ? NIV[n] : 'Hors créneau'}</span>
-      <small>${fmt(p.km, 1)} km · ${b ? 'départ conseillé ' + hTxt(b.hDep) + (b.inverse ? ' · dans l\'autre sens' : '') : 'trop long pour la journée'}</small></button>`;
+      <small>${fmt(p.km, 1)} km · ${b ? 'départ conseillé ' + hTxt(b.hDep) + (b.inverse ? ' · dans l\'autre sens' : '') : 'trop long pour la journée'}${p.alt && b && p.alt.p < b.p - 0.05 ? ' · le sens B → A serait plus favorable' : ''}</small></button>`;
   }).join('');
 }
 $('listeProp').addEventListener('click', e => { const b = e.target.closest('.choix'); if (b && props.length) { choisitProp(+b.dataset.i); afficheProps(+b.dataset.i); } });
@@ -332,7 +337,8 @@ function analyse() {
     return;
   }
   const l = lim(), n = niveau(e.max), T = e.tot, pc = x => Math.round(100 * x / T.km);
-  const best = meilleur(pts, D.met, D.mar, l, D.G).filter((o, i, a) => a.findIndex(x => Math.abs(x.hDep - o.hDep) < 1 && x.inverse === o.inverse) === i).slice(0, 3);
+  const ab = S.mode === 'ab';
+  const best = meilleur(pts, D.met, D.mar, l, D.G, !ab).filter((o, i, a) => a.findIndex(x => Math.abs(x.hDep - o.hDep) < 1 && x.inverse === o.inverse) === i).slice(0, 3);
   const vs = e.morceaux.map(m => m.v ?? 0), rs = e.morceaux.map(m => m.raf ?? 0), vg = e.morceaux.map(m => m.vag).filter(x => x != null);
   const nu = e.morceaux.map(m => m.nuage).filter(x => x != null);
   const raisons = [];
@@ -352,6 +358,19 @@ function analyse() {
   if (e.km < l.dmin || e.km > l.dmax) raisons.push(`${fmt(e.km, 1)} km : hors de ta fourchette ${S.profil} (${l.dmin}–${l.dmax} km).`);
   const b0 = best[0];
   const mieux = b0 && (Math.abs(b0.hDep - hDep()) >= 0.5 || b0.inverse) && b0.p < e.p - 0.05;
+  // Trajet A → B : on signale si le sens B → A serait plus favorable, et pourquoi
+  let suggestion = '';
+  if (ab) {
+    const inv = meilleur(pts.slice().reverse(), D.met, D.mar, l, D.G, false, heureFixe())[0], ref = b0 || e;
+    if (inv && inv.p < ref.p - 0.05) {
+      const pc2 = (o, k) => o.tot[k] / Math.max(0.01, o.tot.km) * 100, pq = [];
+      if (pc2(inv, 'porteur') - pc2(ref, 'porteur') >= 10 || pc2(ref, 'contre') - pc2(inv, 'contre') >= 10) pq.push('courant de marée avec toi');
+      if (pc2(inv, 'dos') - pc2(ref, 'dos') >= 10) pq.push('plus de vent dans le dos');
+      if (pc2(ref, 'sol') - pc2(inv, 'sol') >= 10) pq.push('moins de soleil de face');
+      suggestion = `<p class="aide">Le sens <b>B → A</b> serait plus favorable${pq.length ? ' (' + pq.join(', ') + ')' : ''}, avec un départ de B à ${hTxt(inv.hDep)}.</p>
+        <button class="choix" data-h="${inv.hDep}" data-inv="true"><b>Faire B → A à ${hTxt(inv.hDep)}</b><span class="tag ${niveau(inv.max)}">${NIV[niveau(inv.max)]}</span></button>`;
+    }
+  }
   const conseil = mieux ? `Mieux : départ à ${hTxt(b0.hDep)}${b0.inverse ? ', dans l\'autre sens' : ''}.`
     : heureFixe() == null ? `Départ conseillé à ${hTxt(e.hDep)}, dans le sens des flèches.` : 'Bon choix d\'heure et de sens.';
   const eauT = D.mar?.eauT?.find(x => x != null);
@@ -367,6 +386,7 @@ function analyse() {
       <div><b>${nu.length ? fmt(nu.reduce((a, b) => a + b, 0) / nu.length) + ' %' : '–'}</b><span>nuages${eauT != null ? ` · eau ${fmt(eauT)} °C` : ''}</span></div>
     </div>
     ${raisons.length ? `<ul>${raisons.map(r => `<li>${r}</li>`).join('')}</ul>` : '<p>Rien à signaler.</p>'}
+    ${suggestion}
     ${best.length ? `<p class="groupe">Meilleurs départs</p>${best.map(o => `<button class="choix" data-h="${o.hDep}" data-inv="${o.inverse}"><b>${hTxt(o.hDep)}${o.inverse ? ' · autre sens' : ''}</b><span class="tag ${niveau(o.max)}">${NIV[niveau(o.max)]}</span></button>`).join('')}` : ''}`;
   $('infoTrace').textContent = `${fmt(e.km, 1)} km${S.ar ? ' aller-retour' : ''} · ${ed.pts.length} points à déplacer`;
   tables(e);
@@ -378,7 +398,10 @@ function analyse() {
 }
 $('synthese').addEventListener('click', ev => {
   const b = ev.target.closest('.choix'); if (!b) return;
-  if (b.dataset.inv === 'true' && !S.ar) ed.set(ed.pts.slice().reverse());
+  if (b.dataset.inv === 'true' && !S.ar) {
+    ed.set(ed.pts.slice().reverse());
+    if (S.mode === 'ab') { [S.A, S.B] = [S.B, S.A]; dessinePoints(); } // la mise à l'eau devient l'autre point
+  }
   if (heureFixe() != null) $('heure').value = hTxt(+b.dataset.h); else D.hChoix = +b.dataset.h;
   majAuto(); S.trace = ed.pts; garde(); analyse();
 });
