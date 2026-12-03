@@ -2,7 +2,8 @@
 import { distKm, cap, card, cardDe, longueurKm, fmt, esc, load, save, ymd, pad, hhmm, decale, soleil } from './util.js';
 import { vent, mer, extremes, NOMS, marnageVives } from './meteo.js';
 import { COURANT, courantPassage, decritPassage } from './courant.js';
-import { cote, candidats, natureEau, tempsVoiture } from './osm.js';
+import { cote } from './osm.js';
+import { chercheur, resumeOption } from './options.js';
 import { grille, grilleTuiles, propositions, trajet } from './route.js';
 import { zoneMer } from './tuiles.js';
 import { goulets } from './goulets.js';
@@ -18,11 +19,11 @@ const DEF = {
 };
 const st = load('kayak.v2', {});
 const S = {
-  profil: st.profil || 'famille', eau: st.eau || 'mer', mode: st.mode || 'ar', placer: st.home ? 'A' : 'home',
+  profil: st.profil || 'famille', eau: st.eau || 'mer', mode: st.mode || 'ar', placer: st.home ? 'rien' : 'home',
   home: st.home || null, A: st.A || null, B: st.B || null, km: st.km || null, trace: st.trace || null, ar: !!st.ar, nom: st.nom || 'Ma sortie',
-  rayon: null, view: st.view || [47.2, -1.5, 6], lim: load('kayak.limites', JSON.parse(JSON.stringify(DEF)))
+  rayon: st.rayon || '40', view: st.view || [47.2, -1.5, 6], lim: load('kayak.limites', JSON.parse(JSON.stringify(DEF)))
 };
-const garde = () => save('kayak.v2', { profil: S.profil, eau: S.eau, mode: S.mode, home: S.home, A: S.A, B: S.B, km: S.km, trace: S.trace, ar: S.ar, nom: S.nom, view: S.view });
+const garde = () => save('kayak.v2', { profil: S.profil, eau: S.eau, mode: S.mode, home: S.home, A: S.A, B: S.B, km: S.km, trace: S.trace, ar: S.ar, nom: S.nom, view: S.view, rayon: S.rayon });
 const lim = () => S.lim[S.profil];
 // Tracé complet : en aller-retour, on n'édite que l'aller ; le retour suit le même chemin
 const complet = p => S.ar && p.length > 1 ? [...p, ...p.slice(0, -1).reverse()] : p;
@@ -49,8 +50,11 @@ $('resetLim').addEventListener('click', () => { S.lim[S.profil] = JSON.parse(JSO
 seg('profil', 'profil', () => { montreLim(); reanalyse(); });
 seg('eau', 'eau');
 const peintMode = seg('mode', 'mode', () => { majAuto(); $('kmBox').hidden = S.mode === 'ab'; peintPlacer(); dessinePoints(); });
-const peintPlacer = seg('placer', 'placer');
-const peintRayon = seg('rayon', 'rayon', m => chercheSpots(+m));
+const peintPlacer0 = seg('placer', 'placer', () => peintBase());
+const peintBase = () => $('bBase').setAttribute('aria-pressed', String(S.placer === 'home'));
+const peintPlacer = () => { peintPlacer0(); peintBase(); };
+const peintRayon = seg('rayon', 'rayon');
+$('bBase').addEventListener('click', () => { S.placer = S.placer === 'home' ? 'rien' : 'home'; peintPlacer(); if (S.placer === 'home') etat('Touche la carte à l\'endroit où tu dors.'); });
 $('km').value = S.km ?? '';
 $('km').addEventListener('change', e => { S.km = parseFloat(e.target.value) || null; garde(); majAuto(); });
 // Heure et distance : facultatives. Vides, l'application choisit au mieux.
@@ -72,6 +76,7 @@ const hTxt = h => `${pad(Math.floor(h))}:${pad(Math.round((h % 1) * 60) % 60)}`;
 
 // ---------- Carte ----------
 const map = L.map('carte', { zoomControl: false }).setView([S.view[0], S.view[1]], S.view[2]);
+window.__carte = map; // pour les tests
 L.control.zoom({ position: 'bottomright' }).addTo(map);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(map);
 map.on('moveend', () => { const c = map.getCenter(); S.view = [c.lat, c.lng, map.getZoom()]; garde(); placeSoleil(); });
@@ -79,103 +84,115 @@ const cPass = L.layerGroup().addTo(map), cPoints = L.layerGroup().addTo(map), cS
 const pin = (txt, col) => L.divIcon({ className: '', iconSize: [30, 30], iconAnchor: [15, 15], html: `<div class="pin" style="background:${col}">${txt}</div>` });
 function dessinePoints() {
   cPoints.clearLayers();
-  if (S.home) L.marker(S.home, { icon: pin('M', '#4d6470'), title: 'Maison' }).addTo(cPoints);
+  if (S.home) L.marker(S.home, { icon: pin('⌂', '#4d6470'), title: 'Camp de base' }).addTo(cPoints);
   if (S.A) L.marker(S.A, { icon: pin('A', '#13242e'), title: 'Mise à l\'eau' }).addTo(cPoints);
   if (S.B && S.mode === 'ab') L.marker(S.B, { icon: pin('B', '#d6127e'), title: 'Arrivée' }).addTo(cPoints);
   let t = S.A ? `Mise à l'eau placée` : 'Place la mise à l\'eau sur la carte, ou cherche depuis la maison.';
   if (S.mode === 'ab' && S.A && S.B) t += ` · A → B : ${fmt(distKm(S.A, S.B), 1)} km à vol d'oiseau`;
   $('infoLieu').textContent = t;
+  $('infoBase').textContent = S.home ? 'Camp de base placé (⌂ sur la carte). Pour le déplacer : « Placer sur la carte », puis touche la carte.' : 'Touche « Placer sur la carte » puis l\'endroit où tu dors (location, camping…), ou utilise ta position.';
 }
 map.on('click', e => {
   if (ed.enDessin) return;
   const p = [+e.latlng.lat.toFixed(5), +e.latlng.lng.toFixed(5)];
   if (S.placer === 'P1') { nouveau = { p }; S.placer = 'P2'; aidePass('Touche maintenant un peu plus loin, dans la direction où porte le courant quand la mer monte (flot).'); dessinePassages(); return; }
   if (S.placer === 'P2') { nouveau.flot = Math.round(cap(nouveau.p, p)); S.placer = 'A'; peintPlacer(); aidePass(''); $('formPass').hidden = false; $('pNom').focus(); dessinePassages(); return; }
-  if (S.placer === 'home') { S.home = p; S.placer = 'A'; }
+  if (S.placer === 'home') { S.home = p; S.placer = 'rien'; etat(''); }
   else if (S.placer === 'B') { S.B = p; if (S.mode !== 'ab') { S.mode = 'ab'; peintMode(); $('kmBox').hidden = true; } }
-  else { S.A = p; D.met = null; if (S.mode === 'ab' && !S.B) S.placer = 'B'; }
+  else if (S.placer === 'A') { S.A = p; D.met = null; if (S.mode === 'ab' && !S.B) S.placer = 'B'; }
+  else return;
   peintPlacer(); garde(); dessinePoints();
 });
 $('geo').addEventListener('click', () => {
   if (!navigator.geolocation) { etat('Position indisponible sur cet appareil.'); return; }
   navigator.geolocation.getCurrentPosition(pos => {
     const p = [+pos.coords.latitude.toFixed(5), +pos.coords.longitude.toFixed(5)];
-    if (S.placer === 'home') { S.home = p; S.placer = 'A'; peintPlacer(); } else if (S.placer === 'B') S.B = p; else S.A = p;
+    if (S.placer === 'A') S.A = p; else if (S.placer === 'B') S.B = p; else { S.home = p; S.placer = 'rien'; peintPlacer(); }
     map.setView(p, 12); garde(); dessinePoints();
   }, () => etat('Position refusée ou indisponible.'));
 });
 
-// ---------- Mises à l'eau autour de la maison ----------
-let spots = [];
-async function chercheSpots(minutes) {
-  if (!S.home) { $('listeSpots').innerHTML = '<p class="aide">Place d\'abord ta maison : choisis « Maison » puis touche la carte (ou « Ma position »).</p>'; return; }
-  const box = $('listeSpots'), R = { 20: 22, 40: 45, 60: 70 }[minutes];
+// ---------- Trois options autour du camp de base ----------
+const COUL_OPT = ['#d6127e', '#1b6fa8', '#7a4fc4'];
+const cOpts = L.layerGroup().addTo(map);
+let OPT = { ch: null, liste: [], choisie: null, cle: '' };
+const ctxOptions = () => ({ home: S.home, minutes: +S.rayon, jour: $('jour').value, lim: lim(), mode: S.mode, km: S.mode === 'ab' ? null : S.km, hFixe: heureFixe(),
+  passages: auto => [...PASS.man, ...auto.filter(a => !PASS.man.some(m => proche(m, a)) && !PASS.masques.some(m => proche(m, a, 0.3)))] });
+$('bOptions').addEventListener('click', () => lanceOptions(false));
+$('bAutres').addEventListener('click', () => lanceOptions(true));
+async function lanceOptions(autres) {
+  if (!S.home) { etat('Place d\'abord ton camp de base.'); S.placer = 'home'; peintPlacer(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  const ctx = ctxOptions(), cle = JSON.stringify([ctx.home, ctx.minutes, ctx.jour, ctx.lim, ctx.mode, ctx.km, ctx.hFixe]);
+  if (!autres || !OPT.ch || OPT.cle !== cle) OPT.ch = chercheur(ctx, suivi);
+  OPT.cle = cle; OPT.liste = []; OPT.choisie = null;
+  $('bOptions').disabled = $('bAutres').disabled = true;
+  $('comparer').hidden = false; afficheCmp(true);
+  $('comparer').scrollIntoView({ behavior: 'smooth', block: 'start' });
   try {
-    box.innerHTML = '<p class="aide">1/4 Recherche des cales, plages et parkings (OpenStreetMap)…</p>';
-    let cands = await candidats(S.home, R, t => { box.innerHTML = `<p class="aide">${esc(t)}</p>`; });
-    cands = cands.filter(c => c.marche == null || c.marche <= 1000);
-    const estime = c => distKm(S.home, c.p) * 1.3 / (distKm(S.home, c.p) < 15 ? 45 : 65) * 60;
-    cands = cands.filter(c => estime(c) <= minutes * 1.3)
-      .sort((a, b) => (a.marche ?? 2000) - (b.marche ?? 2000)).slice(0, 70);
-    box.innerHTML = '<p class="aide">2/4 Mer, rivière ou lac ?</p>';
-    try { await natureEau(cands); } catch { /* sans cette info on garde tout */ }
-    const ok = c => c.mer === undefined ? true : S.eau === 'mer' ? c.mer : S.eau === 'riviere' ? (c.riviere && !c.mer) : (c.lac && !c.mer);
-    cands = cands.filter(ok);
-    box.innerHTML = '<p class="aide">3/4 Temps de trajet en voiture…</p>';
-    const tps = await tempsVoiture(S.home, cands.map(c => c.p));
-    cands.forEach((c, i) => { c.min = tps[i]; });
-    cands = cands.filter(c => c.min <= minutes + 2).sort((a, b) => a.min - b.min);
-    // On garde les meilleurs par tranche avant de demander la météo
-    const tranches = [20, 40, 60].filter(t => t <= minutes);
-    const court = [];
-    tranches.forEach((t, k) => { const lo = k ? tranches[k - 1] : 0; court.push(...cands.filter(c => c.min > lo && c.min <= t + 2).slice(0, 10)); });
-    if (!court.length) { box.innerHTML = '<p class="aide">Aucune mise à l\'eau trouvée dans ce rayon. Essaie plus loin, ou place-la toi-même sur la carte.</p>'; return; }
-    box.innerHTML = '<p class="aide">4/4 Conditions du jour sur chaque mise à l\'eau…</p>';
-    const jour = $('jour').value, dur = kmVise() / lim().vit, hf = heureFixe();
-    const mets = await vent(court.map(c => c.p), jour);
-    let mars = []; if (S.eau === 'mer') { try { mars = await mer(court.map(c => c.p), jour); } catch { mars = []; } }
-    court.forEach((c, i) => {
-      // Créneau testé : l'heure fixée, sinon le meilleur créneau de jour (départ entre 8 h et 17 h)
-      let best = null;
-      for (const h0 of hf != null ? [Math.floor(hf)] : [8, 9, 10, 11, 12, 13, 14, 15, 16, 17]) {
-        const h1 = Math.min(23, Math.ceil(h0 + dur)); if (hf == null && h1 > 19) continue;
-        let max = 0, vmax = 0, dir = null, vag = null;
-        for (let h = h0; h <= h1; h++) {
-          const r = conditions(mets[i], mars[i], h, null, lim(), c.p, null);
-          max = Math.max(max, r.ratio); vmax = Math.max(vmax, r.v ?? 0); dir = dir ?? r.dir; if (r.vag != null) vag = Math.max(vag ?? 0, r.vag);
-        }
-        if (!best || max < best.ratio) best = { ratio: max, vmax, dir, vag, h0 };
-      }
-      best = best || { ratio: 9, vmax: 0, dir: null, vag: null, h0: 10 };
-      Object.assign(c, best, { niv: niveau(best.ratio) });
-    });
-    const ordre = { ok: 0, warn: 1, bad: 2 };
-    spots = court;
-    cSpots.clearLayers();
-    let html = '';
-    tranches.forEach((t, k) => {
-      const lo = k ? tranches[k - 1] : 0;
-      const g = court.filter(c => c.min > lo && c.min <= t + 2)
-        .sort((a, b) => ordre[a.niv] - ordre[b.niv] || (a.marche ?? 2000) - (b.marche ?? 2000) || b.plages - a.plages).slice(0, 4);
-      if (!g.length) return;
-      html += `<p class="groupe">Moins de ${t === 60 ? '1 h' : t + ' min'} de route</p>`;
-      html += g.map(c => {
-        L.marker(c.p, { icon: L.divIcon({ className: '', iconSize: [16, 16], iconAnchor: [8, 8], html: `<div style="width:16px;height:16px;border-radius:50%;border:2px solid #fff;background:${COUL[c.niv]};box-shadow:0 1px 3px #0006"></div>` }), title: c.nom })
-          .on('click', () => choisitSpot(c)).addTo(cSpots);
-        return `<button class="choix" data-ref="${esc(c.ref)}"><b>${esc(c.nom)}</b><span class="tag ${c.niv}">${NIV[c.niv]}</span>
-          <small>${hf == null ? 'meilleur créneau vers ' + pad(c.h0) + ':00 · ' : ''}${Math.round(c.min)} min de route · ${c.marche == null ? 'parking non repéré' : c.marche + ' m à pied'} · vent ${fmt(c.vmax)} nd ${c.dir != null ? cardDe(c.dir) : ''}${c.vag != null ? ' · vagues ' + fmt(c.vag, 1) + ' m' : ''}${c.plages ? ' · ' + c.plages + ' plage' + (c.plages > 1 ? 's' : '') + ' à moins de 3 km' : ''}</small></button>`;
-      }).join('');
-    });
-    box.innerHTML = html + '<p class="aide">Touche une mise à l\'eau pour la choisir. Complète avec les fiches de <a href="https://www.kayakalo.fr/interface/accueil.php" target="_blank" rel="noopener">Kayakalo</a> (photos, accès, avis).</p>';
-    map.fitBounds(L.latLngBounds([S.home, ...court.map(c => c.p)]).pad(0.1));
-  } catch (e) { box.innerHTML = `<p class="aide">Recherche impossible : ${esc(e.message)}. Réessaie dans un moment.</p>`; }
+    const n = await OPT.ch.suivantes(3, o => { o.num = OPT.liste.length + 1; OPT.liste.push(o); afficheCmp(true); dessineOpts(); });
+    etat(n ? '' : OPT.liste.length ? '' : 'Pas d\'autre option trouvée dans ce rayon. Essaie plus loin ou un autre jour.');
+    if (!OPT.liste.length) $('tCmp').innerHTML = '<tbody><tr><td>Aucune option trouvée : pas de mise à l\'eau avec parking repérée, ou pas de côte à portée. Essaie un rayon plus grand.</td></tr></tbody>';
+    afficheCmp(false);
+  } catch (e) { etat(`Recherche impossible : ${e.message}`); }
+  finally { $('bOptions').disabled = $('bAutres').disabled = false; }
 }
-$('listeSpots').addEventListener('click', e => { const b = e.target.closest('.choix'); if (b) choisitSpot(spots.find(c => c.ref === b.dataset.ref)); });
-function choisitSpot(c) {
-  if (!c) return;
-  S.A = c.p; S.nom = c.nom; D.met = null; S.placer = 'A'; peintPlacer(); garde(); dessinePoints();
-  map.setView(c.p, 13);
-  $('bProp').scrollIntoView({ behavior: 'smooth', block: 'center' });
+function dessineOpts() {
+  cOpts.clearLayers();
+  OPT.liste.forEach((o, i) => {
+    const col = COUL_OPT[i % 3], pts = o.ar ? [...o.pts, ...o.pts.slice(0, -1).reverse()] : o.pts, sel = OPT.choisie === i;
+    if (OPT.choisie != null && sel) return; // l'option choisie est dessinée en détail
+    const faible = OPT.choisie != null;
+    L.polyline(pts, { color: '#fff', weight: faible ? 5 : 8, opacity: 0.9 }).addTo(cOpts);
+    L.polyline(pts, { color: col, weight: faible ? 3 : 5, opacity: faible ? 0.6 : 1 }).on('click', () => choisitOption(i)).addTo(cOpts);
+    L.marker(o.lance.p, { icon: L.divIcon({ className: '', iconSize: [26, 26], iconAnchor: [13, 13], html: `<div class="num" style="background:${col}">${o.num}</div>` }), title: o.nomZone })
+      .on('click', () => choisitOption(i)).addTo(cOpts);
+    if (S.home) L.polyline([S.home, o.lance.p], { color: col, weight: 2, dashArray: '4 6', opacity: 0.7, interactive: false }).addTo(cOpts);
+  });
+  if (OPT.choisie == null && OPT.liste.length) map.fitBounds(L.latLngBounds([S.home, ...OPT.liste.flatMap(o => o.pts)]).pad(0.12), { animate: false });
+}
+// Tableau : une colonne par option, une ligne par critère ; la meilleure case de chaque ligne en vert
+function afficheCmp(enCours) {
+  const l = lim(), os = OPT.liste, R = os.map(o => resumeOption(o, l));
+  const pas = n => `<span class="p ${n}"></span>`;
+  const meil = (vals, plusGrand) => { const v = vals.filter(x => x != null); if (os.length < 2 || !v.length) return -1; const m = plusGrand ? Math.max(...v) : Math.min(...v); return v.filter(x => x === m).length === v.length ? -1 : vals.indexOf(m); };
+  const lignes = [
+    ['Verdict', os.map(o => { const n = niveau(o.best.max); return `${pas(n)}<b>${NIV[n]}</b>`; }), meil(os.map(o => o.best.max))],
+    ['Beauté', os.map(o => `<span class="etoiles" aria-label="${o.beaute.etoiles} sur 5">${'★'.repeat(o.beaute.etoiles)}${'☆'.repeat(5 - o.beaute.etoiles)}</span><small>${esc(o.beaute.texte)}</small>${o.beaute.coin ? `<small class="coin">${esc(o.beaute.coin)}</small>` : ''}`), meil(os.map(o => o.beaute.etoiles), true)],
+    ['Voiture', os.map(o => `${o.voiture} min`), meil(os.map(o => o.voiture))],
+    ['Parcours', os.map((o, i) => `${fmt(o.km, 1)} km<small>${R[i].dMin != null ? hhmm(R[i].dMin) : '?'} – ${R[i].dMax != null ? hhmm(R[i].dMax) : '?'}${o.ile ? ' · tour d\'île' : o.ar ? ' · aller-retour' : ' · aller simple'}</small>`), -1],
+    ['Départ', os.map(o => `${hTxt(o.best.hDep)}<small>retour ${hTxt(o.best.hFin)}</small>`), -1],
+    ['Vent', os.map((o, i) => { const r = R[i]; return `${pas(niveau(r.ventRatio))}${fmt(r.vmax)} nd<small>${r.abri >= 50 ? `abrité ${r.abri} %` : r.dos >= r.face ? `dans le dos ${r.dos} %` : `de face ${r.face} %`}</small>`; }), meil(R.map(r => r.ventRatio + (r.face - r.dos) / 200))],
+    ['Mer', os.map((o, i) => R[i].vag == null ? '–' : `${pas(niveau(R[i].vag / l.vag))}${R[i].vag < 0.2 ? 'plate' : fmt(R[i].vag, 1) + ' m'}`), meil(R.map(r => r.vag))],
+    ['Courant', os.map((o, i) => { const r = R[i], p = r.passages[0];
+      if (r.infr) { const m = r.passages.find(x => x.infranchissable); return `${pas('bad')}infranchissable<small>${esc(m.passage)} vers ${hTxt(m.t)}</small>`; }
+      if (p) return `${pas(p.axial < -0.5 * l.vit ? 'warn' : 'ok')}${fmt(p.cv / 1.852, 1)} nd ${p.axial >= 0 ? 'porteur' : 'contre'}<small>${esc(p.passage)} vers ${hTxt(p.t)}</small>`;
+      return r.contre >= 25 ? `${pas('warn')}contre<small>${r.contre} % du parcours</small>` : r.porteur >= 25 ? `${pas('ok')}porteur<small>${r.porteur} % du parcours</small>` : `${pas('ok')}faible`; }), meil(R.map(r => r.infr ? 99 : r.pireContre))],
+    ['Soleil', os.map((o, i) => `${pas(R[i].sol >= 30 ? 'warn' : 'ok')}${R[i].sol >= 15 ? `de face ${R[i].sol} %` : 'pas gênant'}<small>${R[i].nuages != null ? 'nuages ' + fmt(R[i].nuages) + ' %' : ''}</small>`), meil(R.map(r => r.sol))],
+    ['Marche parking → eau', os.map(o => `${pas(o.lance.marche <= 500 ? 'ok' : 'warn')}${o.lance.marche} m<small>${o.lance.type === 'bord' ? 'mise à l\'eau depuis le bord' : o.lance.type === 'crique' ? 'depuis une crique' : 'depuis la plage'}</small>`), meil(os.map(o => o.lance.marche))],
+    ['Pauses', os.map(o => { const b = o.beaute, t = [b.plages ? `${b.plages} plage${b.plages > 1 ? 's' : ''}` : '', b.criques ? `${b.criques} crique${b.criques > 1 ? 's' : ''}` : ''].filter(Boolean); return t.length ? t.join(', ') : 'aucune repérée'; }), meil(os.map(o => o.beaute.plages + o.beaute.criques), true)]
+  ];
+  const vides = enCours ? Math.max(0, 3 - os.length) : 0;
+  const tete = os.map((o, i) => `<th><button class="optBtn" data-i="${i}"><span class="opt" style="background:${COUL_OPT[i % 3]}">${o.num}</span><span class="nomOpt">${esc(o.nomZone)}</span><small>${esc(o.lance.nom)}</small></button></th>`).join('')
+    + '<th class="attente"><span class="spin"></span><small>recherche…</small></th>'.repeat(vides);
+  $('tCmp').innerHTML = `<colgroup><col>${os.map((o, i) => `<col${OPT.choisie === i ? ' class="sel"' : ''}>`).join('')}${'<col>'.repeat(vides)}</colgroup>
+    <thead><tr><th></th>${tete}</tr></thead><tbody>${lignes.map(([nom, cells, b]) => `<tr><td>${nom}</td>${cells.map((c, i) => `<td${i === b ? ' class="best"' : ''}>${c}</td>`).join('')}${'<td></td>'.repeat(vides)}</tr>`).join('')}</tbody>
+    <tfoot><tr><td></td>${os.map((o, i) => `<td><button class="btn2" data-i="${i}" aria-pressed="${OPT.choisie === i}">${OPT.choisie === i ? 'Choisie' : 'Choisir'}</button></td>`).join('')}${'<td></td>'.repeat(vides)}</tr></tfoot>`;
+}
+$('tCmp').addEventListener('click', e => { const b = e.target.closest('button[data-i]'); if (b) choisitOption(+b.dataset.i); });
+async function choisitOption(i) {
+  const o = OPT.liste[i]; if (!o) return;
+  OPT.choisie = i; afficheCmp(false); dessineOpts();
+  S.mode = o.arrivee ? 'ab' : 'ar'; peintMode(); $('kmBox').hidden = S.mode === 'ab';
+  S.A = o.lance.p; S.B = o.arrivee ? o.arrivee.p : null; S.nom = `${o.nomZone} · ${o.nom}`;
+  D.G = o.G; D.cote = { plages: o.z.plages, iles: o.z.iles, ways: [] };
+  majGoulets(o.courant.auto, o.c, 9000);
+  try { etat('Prévisions…'); await chargeMeteo(o.c); etat(''); } catch (e) { etat(`Météo indisponible : ${e.message}`); return; }
+  S.ar = o.ar; majAR(); D.hChoix = heureFixe() == null ? o.best.hDep : null;
+  ed.set(o.pts); S.trace = o.pts.map(q => q.map(x => +x.toFixed(5))); garde();
+  $('propos').hidden = true; $('outils').hidden = false; modeEdition(false, false); dessinePoints();
+  map.fitBounds(L.latLngBounds(o.ar ? o.pts : o.tout).pad(0.15), { animate: false });
+  analyse();
+  $('synthese').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 // ---------- Passages à fort courant ----------
@@ -623,7 +640,7 @@ function liens() {
 }
 
 // ---------- Démarrage ----------
-montreLim(); $('kmBox').hidden = S.mode === 'ab'; dessinePoints(); peintRayon(); liens(); listePass(); dessinePassages();
+montreLim(); $('kmBox').hidden = S.mode === 'ab'; dessinePoints(); peintRayon(); peintBase(); liens(); listePass(); dessinePassages();
 majAR();
 if (S.trace && S.trace.length > 1) { ed.set(S.trace); $('outils').hidden = false; dessineTrace(); chargeEtAnalyse(); }
 window.__pret = true;

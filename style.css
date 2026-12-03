@@ -87,3 +87,24 @@ th{font-weight:600;color:var(--mute);font-size:13px}
 @media(max-width:600px){.grid3{grid-template-columns:1fr 1fr}.grid3 label:first-child{grid-column:1/-1}
   table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:2px 0;padding-inline-start:7.5em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--mute)}}
 @media(prefers-reduced-motion:no-preference){.verdict{animation:in .35s ease-out}@keyframes in{from{opacity:0;transform:translateY(6px)}}}
+/* Comparaison des options : une colonne par option */
+.cmp{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:14px}
+.cmp th,.cmp td{white-space:normal;text-align:center;vertical-align:middle;padding:7px 3px;border-bottom:1px solid var(--line)}
+.cmp th:first-child,.cmp td:first-child{text-align:left;width:5.8em;color:var(--mute);font-size:13px;font-weight:600}
+.cmp thead th{border-bottom:0;padding-bottom:2px;vertical-align:top}
+.cmp small{display:block;color:var(--mute);font-size:12px;line-height:1.25;font-weight:400}
+.cmp .best{background:color-mix(in srgb,var(--ok) 14%,transparent);border-radius:8px}
+.cmp col.sel{background:color-mix(in srgb,var(--route) 8%,transparent)}
+.cmp tfoot td{border:0;padding-top:10px}
+.cmp tfoot button{width:100%;min-height:44px;font-size:14px;padding:6px 4px}
+.optBtn{background:none;border:0;padding:0;color:var(--ink);width:100%;cursor:pointer}
+.opt,.num{display:inline-grid;place-items:center;border-radius:50%;color:#fff;font-weight:800;border:2px solid #fff;box-shadow:0 1px 3px #0005}
+.opt{width:30px;height:30px;font-size:15px}.num{width:26px;height:26px;font:800 13px Overpass,sans-serif}
+.nomOpt{display:block;font-size:13px;font-weight:700;margin-top:3px;line-height:1.2}
+.p{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+.p.ok{background:var(--ok)}.p.warn{background:var(--warn)}.p.bad{background:var(--bad)}
+.etoiles{color:#d89a00;font-size:15px;letter-spacing:1px;white-space:nowrap}
+.attente{color:var(--mute)}
+.spin{display:inline-block;width:22px;height:22px;border:3px solid var(--line);border-top-color:var(--route);border-radius:50%}
+@media(prefers-reduced-motion:no-preference){.spin{animation:tour 1s linear infinite}@keyframes tour{to{transform:rotate(360deg)}}}
+.cmp .coin{font-style:italic;color:#a86200;margin-top:2px}

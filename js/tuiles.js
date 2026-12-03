@@ -61,7 +61,12 @@ export async function zoneMer(centre, demiM, suivi = () => {}, z = Z) {
         else if (pr.subclass === 'beach') {
           const r = f.loadGeometry()[0]; if (!r?.length) continue;
           const c = r.reduce((s, p) => [s[0] + p.x / r.length, s[1] + p.y / r.length], [0, 0]);
-          plages.push({ p: ll(x, y, c[0], c[1], C.extent), nom: pr.name || 'Plage' });
+          // surface en m² (pour distinguer une petite crique d'une grande plage)
+          let a = 0; for (let k = 0; k < r.length; k++) { const p = r[k], q = r[(k + 1) % r.length]; a += p.x * q.y - q.x * p.y; }
+          const cote = 40075016 * Math.cos(ll(x, y, c[0], c[1], C.extent)[0] * Math.PI / 180) / n / C.extent;
+          const aire = Math.abs(a) / 2 * cote * cote, nom = pr.name || null;
+          plages.push({ p: ll(x, y, c[0], c[1], C.extent), nom: nom || 'Plage', nomme: !!nom, aire,
+            crique: aire < 4000 || /\b(anse|crique|porz|pors|cala|calanque|calanca|cove)\b/i.test(nom || '') });
         }
       }
       const P = t.layers.place;
@@ -76,4 +81,24 @@ export async function zoneMer(centre, demiM, suivi = () => {}, z = Z) {
     }));
   }
   return { mer, rochers, plages, iles, lieux };
+}
+
+// Parkings (tuiles z14, couche « poi ») dans un carré de côté 2 × demiM autour du centre
+export async function parkings(centre, demiM) {
+  const z = 14, n = 2 ** z, dLat = demiM / 110540, dLon = demiM / (111320 * Math.cos(centre[0] * Math.PI / 180));
+  const [x0, y1] = versTuile(centre[0] - dLat, centre[1] - dLon, z), [x1, y0] = versTuile(centre[0] + dLat, centre[1] + dLon, z);
+  const out = [], liste = [];
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) liste.push([x, y]);
+  for (let k = 0; k < liste.length; k += 6) {
+    await Promise.all(liste.slice(k, k + 6).map(async ([x, y]) => {
+      let t; try { t = await tuile(z, x, y); } catch { return; }
+      const P = t.layers.poi; if (!P) return;
+      for (let i = 0; i < P.length; i++) {
+        const f = P.feature(i); if (f.properties.class !== 'parking' || f.type !== 1) continue;
+        const g = f.loadGeometry()[0][0], wx = (x + g.x / P.extent) / n, wy = (y + g.y / P.extent) / n;
+        out.push([Math.atan(Math.sinh(Math.PI * (1 - 2 * wy))) * 180 / Math.PI, wx * 360 - 180]);
+      }
+    }));
+  }
+  return out;
 }

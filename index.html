@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="style.css?v=13">
 <script>
   // Si quelque chose bloque, on l'affiche en haut de la page au lieu de rester muet
   window.__erreur = function (m) {
@@ -44,6 +44,47 @@
 </div>
 
 <main>
+  <section class="card" id="carteSortie">
+    <h2>Ta sortie</h2>
+    <div class="seg" id="profil"><button data-v="famille">Famille</button><button data-v="solo">Solo</button></div>
+    <div class="seg" id="mode"><button data-v="ar">Boucle</button><button data-v="ab">Aller simple</button></div>
+    <label>Jour<input type="date" id="jour"></label>
+    <details class="reglages">
+      <summary>Fixer l'heure ou la distance (facultatif)</summary>
+      <div class="grid2">
+        <label>Départ<input type="time" id="heure" step="900"></label>
+        <label id="kmBox">Distance (km)<input type="number" id="km" min="1" step="0.5" inputmode="decimal" placeholder="auto"></label>
+      </div>
+      <button class="lien" id="bAuto" hidden>Revenir à l'heure et la distance automatiques</button>
+    </details>
+    <p class="aide" id="autoTxt"></p>
+    <h3>Ton camp de base</h3>
+    <p class="aide" id="infoBase">Touche la carte là où tu dors (location, camping…), ou utilise ta position.</p>
+    <div class="ligne"><button class="btn2" id="bBase" aria-pressed="false">Placer sur la carte</button><button class="btn2" id="geo">Ma position</button></div>
+    <h3>Jusqu'à combien de route ?</h3>
+    <div class="seg" id="rayon"><button data-v="20">20 min</button><button data-v="40">40 min</button><button data-v="60">1 h</button></div>
+    <button class="btn" id="bOptions">Trouver 3 options</button>
+    <details class="reglages">
+      <summary>Mes limites pour ce profil</summary>
+      <div class="grid2">
+        <label>Vent moyen max (nœuds)<input type="number" id="lVent" min="0" step="1"></label>
+        <label>Rafales max (nœuds)<input type="number" id="lRaf" min="0" step="1"></label>
+        <label>Vagues max (m)<input type="number" id="lVag" min="0" step="0.1"></label>
+        <label>Vitesse sans vent (km/h)<input type="number" id="lVit" min="1" step="0.5"></label>
+        <label>Distance mini (km)<input type="number" id="lDmin" min="0" step="1"></label>
+        <label>Distance maxi (km)<input type="number" id="lDmax" min="0" step="1"></label>
+      </div>
+      <button class="lien" id="resetLim">Revenir aux valeurs par défaut</button>
+    </details>
+  </section>
+
+  <section class="card" id="comparer" hidden>
+    <h2>Comparer les options</h2>
+    <div class="scroll"><table class="cmp" id="tCmp"></table></div>
+    <p class="aide">Case verte : la meilleure des options pour ce critère. Marche : du parking jusqu'au point de mise à l'eau. Pauses : plages et criques à moins de 300 m du parcours.</p>
+    <button class="btn" id="bAutres">Me proposer 3 autres options</button>
+  </section>
+
   <section id="synthese" class="card verdict" hidden></section>
 
   <section id="outils" class="card" hidden>
@@ -69,46 +110,18 @@
   </section>
 
   <section id="propos" class="card" hidden>
-    <h2>Itinéraires proposés</h2>
+    <h2>Autres itinéraires depuis ce départ</h2>
     <div id="listeProp"></div>
   </section>
 
-  <section class="card">
-    <h2>Ma sortie</h2>
-    <div class="seg" id="profil"><button data-v="famille">Famille</button><button data-v="solo">Solo</button></div>
+  <details class="card plus">
+    <summary><h2>Je sais déjà d'où partir</h2></summary>
     <div class="seg" id="eau"><button data-v="mer">Mer</button><button data-v="riviere">Rivière</button><button data-v="lac">Lac</button></div>
-    <div class="seg" id="mode"><button data-v="ar">Boucle ou aller-retour</button><button data-v="ab">Trajet A → B</button></div>
-    <div class="grid3">
-      <label>Jour<input type="date" id="jour"></label>
-      <label>Départ<input type="time" id="heure" step="900"></label>
-      <label id="kmBox">Distance (km)<input type="number" id="km" min="1" step="0.5" inputmode="decimal" placeholder="auto"></label>
-    </div>
-    <p class="aide" id="autoTxt"></p>
-    <button class="lien" id="bAuto" hidden>Revenir à l'heure et la distance automatiques</button>
-    <details class="reglages">
-      <summary>Mes limites pour ce profil</summary>
-      <div class="grid2">
-        <label>Vent moyen max (nœuds)<input type="number" id="lVent" min="0" step="1"></label>
-        <label>Rafales max (nœuds)<input type="number" id="lRaf" min="0" step="1"></label>
-        <label>Vagues max (m)<input type="number" id="lVag" min="0" step="0.1"></label>
-        <label>Vitesse sans vent (km/h)<input type="number" id="lVit" min="1" step="0.5"></label>
-        <label>Distance mini (km)<input type="number" id="lDmin" min="0" step="1"></label>
-        <label>Distance maxi (km)<input type="number" id="lDmax" min="0" step="1"></label>
-      </div>
-      <button class="lien" id="resetLim">Revenir aux valeurs par défaut</button>
-    </details>
-  </section>
-
-  <section class="card">
-    <h2>Où partir ?</h2>
     <p class="aide">Toucher la carte place :</p>
-    <div class="seg petit" id="placer"><button data-v="home">Maison</button><button data-v="A">Mise à l'eau</button><button data-v="B">Arrivée B</button></div>
-    <div class="ligne"><button class="btn2" id="geo">Ma position</button><span class="aide" id="infoLieu"></span></div>
-    <h3>Mises à l'eau depuis la maison</h3>
-    <div class="seg" id="rayon"><button data-v="20">20 min</button><button data-v="40">40 min</button><button data-v="60">1 h</button></div>
-    <div id="listeSpots"></div>
+    <div class="seg petit" id="placer"><button data-v="home">Camp de base</button><button data-v="A">Mise à l'eau</button><button data-v="B">Arrivée B</button></div>
+    <p class="aide" id="infoLieu"></p>
     <button class="btn" id="bProp">Proposer un itinéraire</button>
-  </section>
+  </details>
 
   <section class="card">
     <h2>Passages à fort courant</h2>
@@ -143,7 +156,7 @@
 </main>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script type="module" src="js/main.js?v=12"></script>
+<script type="module" src="js/main.js?v=13"></script>
 <script nomodule>window.__erreur('ce navigateur est trop ancien pour l\'application. Mets à jour ton téléphone ou essaie Chrome.');</script>
 <script>setTimeout(function () { if (!window.__pret) window.__erreur('l\'application ne s\'est pas lancée'); }, 8000);</script>
 </body>
