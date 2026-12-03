@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#13242e">
+<title>Sortie kayak</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1>Sortie kayak</h1>
+  <p>Vent AROME, mer, marée et soleil : la synthèse pour choisir le jour, l'heure et le sens.</p>
+</header>
+
+<main>
+  <!-- 1. Profil -->
+  <section class="card">
+    <h2>1. Qui part ?</h2>
+    <div class="seg" id="profil">
+      <button data-v="famille">Famille</button>
+      <button data-v="solo">Solo</button>
+    </div>
+    <div class="seg" id="eau">
+      <button data-v="mer">Mer</button>
+      <button data-v="riviere">Rivière</button>
+      <button data-v="lac">Lac</button>
+    </div>
+    <details class="reglages">
+      <summary>Mes limites pour ce profil</summary>
+      <div class="grid2">
+        <label>Vent moyen max (nœuds)<input type="number" id="lVent" min="0" step="1"></label>
+        <label>Rafales max (nœuds)<input type="number" id="lRaf" min="0" step="1"></label>
+        <label>Vagues max (m)<input type="number" id="lVag" min="0" step="0.1"></label>
+        <label>Vitesse moyenne (km/h)<input type="number" id="lVit" min="1" step="0.5"></label>
+        <label>Distance mini (km)<input type="number" id="lDmin" min="0" step="1"></label>
+        <label>Distance maxi (km)<input type="number" id="lDmax" min="0" step="1"></label>
+      </div>
+      <button class="lien" id="resetLim">Revenir aux valeurs par défaut</button>
+    </details>
+  </section>
+
+  <!-- 2. Lieu -->
+  <section class="card">
+    <h2>2. Où ?</h2>
+    <div class="seg" id="mode">
+      <button data-v="boucle">Boucle ou aller-retour</button>
+      <button data-v="trajet">Trajet A → B (2 voitures)</button>
+    </div>
+    <p class="aide" id="aideCarte">Touche la carte pour placer la mise à l'eau.</p>
+    <div class="seg petit" id="placer" hidden>
+      <button data-v="A">Placer A (mise à l'eau)</button>
+      <button data-v="B">Placer B (sortie)</button>
+    </div>
+    <div id="carte"></div>
+    <div class="ligne">
+      <button class="btn2" id="geo">Ma position</button>
+      <span id="infoLieu" class="aide"></span>
+    </div>
+    <label id="distBox">Distance prévue (km)<input type="number" id="dist" min="1" step="0.5"></label>
+  </section>
+
+  <!-- 3. Quand -->
+  <section class="card">
+    <h2>3. Quand ?</h2>
+    <div class="grid2">
+      <label>Jour<input type="date" id="jour"></label>
+      <label>Heure de départ<input type="time" id="heure" step="1800"></label>
+    </div>
+    <p class="aide" id="duree"></p>
+    <button class="btn" id="go">Analyser la sortie</button>
+    <p class="aide" id="etat" role="status"></p>
+  </section>
+
+  <!-- 4. Synthèse -->
+  <section id="res" hidden>
+    <div class="card verdict" id="verdict"></div>
+    <div class="card">
+      <h2>Le sens conseillé</h2>
+      <div class="rose-wrap">
+        <svg id="rose" viewBox="-130 -130 260 260" aria-label="Rose : vent, courant et soleil"></svg>
+        <ul class="legende">
+          <li><i class="k vent"></i>Vent (d'où il vient)</li>
+          <li><i class="k cour"></i>Courant (où il porte)</li>
+          <li><i class="k sol"></i>Soleil pendant la sortie</li>
+          <li><i class="k route"></i>Ton cap</li>
+        </ul>
+      </div>
+      <div id="sens"></div>
+    </div>
+    <div class="card">
+      <h2>Meilleures heures de départ ce jour-là</h2>
+      <div id="creneaux"></div>
+    </div>
+    <div class="card">
+      <h2>Heure par heure</h2>
+      <div class="scroll"><table id="tab"></table></div>
+      <p class="aide" id="maree"></p>
+      <p class="aide" id="sources"></p>
+    </div>
+    <div class="card">
+      <h2>Vérifier ailleurs</h2>
+      <div class="liens" id="liens"></div>
+    </div>
+  </section>
+
+  <p class="note">Aide à la décision : elle ne remplace ni le bulletin météo marine officiel ni ton jugement sur place.</p>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

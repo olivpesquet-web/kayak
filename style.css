@@ -1,0 +1,73 @@
+/*
+VOICE: un carnet de navigation clair, calme, lisible au soleil sur un parking.
+IDEA: une carte marine : mer bleu pâle, terre crème, encre foncée, route magenta.
+PICTURE: la carte du lieu puis la rose vent / courant / soleil autour du cap.
+COLOUR and TYPE: mer #bfe3ee, terre #fbfbf2, encre #13242e, route #d6127e ; Overpass.
+LAYOUT: une colonne pour téléphone, cartes empilées, gros boutons.
+*/
+:root{color-scheme:light dark;
+  --bg:light-dark(#fbfbf2,#0d1c24);--card:light-dark(#fff,#132a35);--ink:light-dark(#13242e,#e6f1f4);
+  --mute:light-dark(#4d6470,#9db5bf);--sea:light-dark(#bfe3ee,#1d4252);--line:light-dark(#d8e3e6,#24414e);
+  --route:#d6127e;--ok:light-dark(#1f7a4d,#5fd39a);--warn:light-dark(#a86200,#ffb84d);--bad:light-dark(#b3261e,#ff7b70);
+  --vent:light-dark(#13242e,#e6f1f4);--cour:light-dark(#1b6fa8,#6cc4ff);--sol:light-dark(#d98a00,#ffc94d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Overpass,system-ui,sans-serif;overflow-x:clip}
+.top{background:var(--sea);padding:22px max(5vw,16px) 18px}
+.top h1{margin:0;font-size:clamp(30px,8vw,44px);line-height:1.05;font-weight:800}
+.top p{margin:6px 0 0;max-width:60ch;color:var(--ink)}
+main{max-width:720px;margin:0 auto;padding:14px 12px 40px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:0 0 14px}
+h2{font-size:20px;margin:0 0 12px;line-height:1.2}
+label{display:block;font-size:14px;color:var(--mute);margin:8px 0}
+input{display:block;width:100%;font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;min-height:44px;margin-top:4px}
+button{font:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--route);outline-offset:2px}
+.seg{display:flex;gap:6px;margin:0 0 10px;flex-wrap:wrap}
+.seg button{flex:1 1 0;min-height:44px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:8px 10px;font-weight:600}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.seg.petit button{font-size:14px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+.btn{width:100%;min-height:52px;border:0;border-radius:12px;background:var(--route);color:#fff;font-weight:800;font-size:18px;margin-top:8px}
+.btn:disabled{opacity:.6}
+.btn2{min-height:44px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:8px 14px;font-weight:600}
+.lien{background:none;border:0;color:var(--route);text-decoration:underline;padding:10px 0;min-height:44px}
+.ligne{display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.aide{color:var(--mute);font-size:14px;margin:6px 0}
+#carte{height:300px;border-radius:12px;border:1px solid var(--line);z-index:0}
+.reglages summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--route);font-weight:600}
+.verdict{border-width:2px}
+.verdict .titre{font-size:clamp(28px,7vw,40px);font-weight:800;line-height:1.05;margin:0 0 8px}
+.verdict.ok{border-color:var(--ok)}.verdict.ok .titre{color:var(--ok)}
+.verdict.warn{border-color:var(--warn)}.verdict.warn .titre{color:var(--warn)}
+.verdict.bad{border-color:var(--bad)}.verdict.bad .titre{color:var(--bad)}
+.verdict ul{margin:6px 0 0;padding-left:20px}
+.chiffres{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:12px 0 4px}
+.chiffres div{background:var(--bg);border-radius:10px;padding:8px 10px}
+.chiffres b{display:block;font-size:22px;white-space:nowrap}
+.chiffres span{font-size:13px;color:var(--mute)}
+.rose-wrap{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center}
+#rose{width:100%;max-width:300px;justify-self:center}
+.legende{list-style:none;padding:0;margin:0;font-size:14px}
+.legende li{display:flex;align-items:center;gap:8px;margin:4px 0}
+.k{display:inline-block;width:18px;height:4px;border-radius:2px}
+.k.vent{background:var(--vent)}.k.cour{background:var(--cour)}.k.sol{background:var(--sol);height:10px;border-radius:50%;width:10px}.k.route{background:var(--route)}
+#sens p{margin:10px 0}
+.tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:13px;font-weight:700;white-space:nowrap}
+.tag.ok{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
+.tag.warn{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
+.tag.bad{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad)}
+.cren{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:52px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:8px 12px;margin:0 0 8px;text-align:left}
+.cren b{font-size:22px;white-space:nowrap}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:6px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:600;color:var(--mute);font-size:13px}
+tr.in td{background:color-mix(in srgb,var(--route) 8%,transparent)}
+.fl{display:inline-block;font-weight:800}
+.liens{display:flex;flex-wrap:wrap;gap:8px}
+.liens a{color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;text-decoration:none;font-weight:600}
+.note{font-size:13px;color:var(--mute);text-align:center;margin-top:20px}
+@media(max-width:480px){.rose-wrap{grid-template-columns:1fr}.legende{display:grid;grid-template-columns:1fr 1fr}}
+@media(prefers-reduced-motion:no-preference){.verdict{animation:in .35s ease-out}@keyframes in{from{opacity:0;transform:translateY(6px)}}}
