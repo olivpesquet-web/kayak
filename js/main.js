@@ -1,6 +1,7 @@
 /* global L */
 import { distKm, cap, card, cardDe, longueurKm, fmt, esc, load, save, ymd, pad, hhmm, decale, soleil } from './util.js';
-import { vent, mer, extremes, NOMS } from './meteo.js';
+import { vent, mer, extremes, NOMS, marnageVives } from './meteo.js';
+import { COURANT, courantPassage, decritPassage } from './courant.js';
 import { cote, candidats, natureEau, tempsVoiture } from './osm.js';
 import { grille, grilleTuiles, propositions, trajet } from './route.js';
 import { zoneMer } from './tuiles.js';
@@ -73,7 +74,7 @@ const map = L.map('carte', { zoomControl: false }).setView([S.view[0], S.view[1]
 L.control.zoom({ position: 'bottomright' }).addTo(map);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(map);
 map.on('moveend', () => { const c = map.getCenter(); S.view = [c.lat, c.lng, map.getZoom()]; garde(); placeSoleil(); });
-const cPoints = L.layerGroup().addTo(map), cSpots = L.layerGroup().addTo(map), cTrace = L.layerGroup().addTo(map), cMeteo = L.layerGroup().addTo(map);
+const cPass = L.layerGroup().addTo(map), cPoints = L.layerGroup().addTo(map), cSpots = L.layerGroup().addTo(map), cTrace = L.layerGroup().addTo(map), cMeteo = L.layerGroup().addTo(map);
 const pin = (txt, col) => L.divIcon({ className: '', iconSize: [30, 30], iconAnchor: [15, 15], html: `<div class="pin" style="background:${col}">${txt}</div>` });
 function dessinePoints() {
   cPoints.clearLayers();
@@ -87,6 +88,8 @@ function dessinePoints() {
 map.on('click', e => {
   if (ed.enDessin) return;
   const p = [+e.latlng.lat.toFixed(5), +e.latlng.lng.toFixed(5)];
+  if (S.placer === 'P1') { nouveau = { p }; S.placer = 'P2'; aidePass('Touche maintenant un peu plus loin, dans la direction où porte le courant quand la mer monte (flot).'); dessinePassages(); return; }
+  if (S.placer === 'P2') { nouveau.flot = Math.round(cap(nouveau.p, p)); S.placer = 'A'; peintPlacer(); aidePass(''); $('formPass').hidden = false; $('pNom').focus(); dessinePassages(); return; }
   if (S.placer === 'home') { S.home = p; S.placer = 'A'; }
   else if (S.placer === 'B') { S.B = p; if (S.mode !== 'ab') { S.mode = 'ab'; peintMode(); $('kmBox').hidden = true; } }
   else { S.A = p; D.met = null; if (S.mode === 'ab' && !S.B) S.placer = 'B'; }
@@ -174,6 +177,42 @@ function choisitSpot(c) {
   $('bProp').scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
+// ---------- Passages à fort courant ----------
+COURANT.passages = load('kayak.passages', []);
+let nouveau = null;
+const gardePass = () => save('kayak.passages', COURANT.passages);
+const aidePass = t => { $('aidePass').textContent = t; $('aidePass').hidden = !t; };
+function listePass() {
+  $('listePass').innerHTML = COURANT.passages.length ? COURANT.passages.map((ps, i) => `<div class="pass"><div><b>${esc(ps.nom)}</b><small>${esc(decritPassage(ps))}</small></div>
+    <button class="btn2" data-i="${i}">Supprimer</button></div>`).join('') : '<p class="aide">Aucun passage enregistré.</p>';
+}
+$('listePass').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; COURANT.passages.splice(+b.dataset.i, 1); gardePass(); listePass(); dessinePassages(); chargeEtAnalyse(); });
+$('bPass').addEventListener('click', () => {
+  nouveau = null; S.placer = 'P1'; peintPlacer(); $('formPass').hidden = true;
+  aidePass('Touche le passage sur la carte (pont, goulet, entrée de rade…).');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+});
+$('pAnn').addEventListener('click', () => { nouveau = null; S.placer = 'A'; peintPlacer(); $('formPass').hidden = true; aidePass(''); dessinePassages(); });
+$('pOk').addEventListener('click', () => {
+  const v = parseFloat($('pV').value);
+  if (!nouveau?.flot && nouveau?.flot !== 0 || !(v > 0)) { aidePass('Indique la vitesse maximale du courant, en nœuds.'); return; }
+  COURANT.passages.push({ p: nouveau.p, flot: nouveau.flot, vmax: v, nom: $('pNom').value.trim() || 'Passage' });
+  gardePass(); nouveau = null; $('formPass').hidden = true; $('pNom').value = ''; $('pV').value = '';
+  listePass(); dessinePassages(); chargeEtAnalyse();
+});
+// Passages sur la carte : flèche du courant à l'heure du curseur (ou sens du flot si pas encore de marée)
+function dessinePassages(h) {
+  cPass.clearLayers();
+  const tous = [...COURANT.passages, ...(nouveau ? [{ ...nouveau, nom: 'Nouveau passage', vmax: 0 }] : [])];
+  for (const ps of tous) {
+    const c = h != null ? courantPassage(ps, h) : null;
+    const dir = c ? c.cd : ps.flot, nd = c ? c.cv / 1.852 : null;
+    const txt = `${esc(ps.nom)}${nd != null ? ` · <b>${fmt(nd, 1)} nd</b> ${nd < 0.5 ? '(étale)' : c.flot ? '(flot)' : '(jusant)'}` : ''}`;
+    L.marker(ps.p, { interactive: false, icon: L.divIcon({ className: '', iconSize: [150, 60], iconAnchor: [75, 22],
+      html: `<div class="wx">${dir != null ? `<svg width="44" height="44" viewBox="-22 -22 44 44" style="transform:rotate(${dir}deg)"><path d="M0 -16 L9 6 L0 1 L-9 6Z" fill="#1b6fa8" stroke="#fff" stroke-width="2"/></svg>` : '<svg width="44" height="44"><circle cx="22" cy="22" r="8" fill="#1b6fa8" stroke="#fff" stroke-width="2"/></svg>'}<div><span class="chip" style="color:#1b6fa8">${txt}</span></div></div>` }) }).addTo(cPass);
+  }
+}
+
 // ---------- Propositions d'itinéraires ----------
 let props = [];
 $('bProp').addEventListener('click', propose);
@@ -186,6 +225,9 @@ async function chargeMeteo(centre) {
   D.met = tout[0]; D.grilleVent = tout.slice(1); D.grillePts = pts;
   D.mar = null; D.merPts = []; D.merSeries = [];
   if (S.eau === 'mer') { try { D.mar = (await mer([S.A], jour))[0]; } catch { D.mar = null; } }
+  // Pour les passages à fort courant : niveau de la mer du jour et marnage de grande marée
+  COURANT.niv = D.mar?.niv || null; COURANT.vives = null;
+  if (S.eau === 'mer' && COURANT.passages.length) { try { COURANT.vives = await marnageVives(S.A); } catch { COURANT.vives = null; } }
 }
 async function propose() {
   if (!S.A) { etat('Place d\'abord la mise à l\'eau.'); return; }
@@ -239,8 +281,10 @@ async function propose() {
     // Trajet A → B : le sens reste celui que tu as choisi ; l'autre sens n'est qu'une suggestion
     const libre = S.mode !== 'ab';
     for (const p of props) {
-      p.km = longueurKm(p.pts); p.best = meilleur(p.pts, D.met, D.mar, lim(), D.G, libre, heureFixe())[0] || null;
-      if (!libre) { const r = meilleur(p.pts.slice().reverse(), D.met, D.mar, lim(), D.G, false, heureFixe())[0]; p.alt = r ? { ...r, inverse: true } : null; }
+      // Aller-retour : on évalue l'aller ET le retour (le tracé ne garde que l'aller)
+      const tout = p.ar ? [...p.pts, ...p.pts.slice(0, -1).reverse()] : p.pts;
+      p.km = longueurKm(tout); p.best = meilleur(tout, D.met, D.mar, lim(), D.G, libre, heureFixe())[0] || null;
+      if (!libre) { const r = meilleur(tout.slice().reverse(), D.met, D.mar, lim(), D.G, false, heureFixe())[0]; p.alt = r ? { ...r, inverse: true } : null; }
     }
     // À conditions égales, on préfère une distance au milieu de ta fourchette
     const mil = S.km || (lim().dmin + lim().dmax) / 2;
@@ -351,6 +395,17 @@ function analyse() {
   const terre = e.morceaux.filter(m => m.abri && (m.v ?? 0) >= 10);
   if (terre.length) raisons.push('Vent de terre soutenu par endroits : mer plate près du bord, mais il pousse vers le large. Reste près de la côte.');
   if (!deJour(D.met, pts[0], e.hDep) || !deJour(D.met, pts[0], e.hFin)) raisons.push('Départ ou retour de nuit : décale l\'heure.');
+  // Passages à fort courant traversés : heure de passage et courant rencontré
+  // Un message par traversée (un aller-retour passe deux fois)
+  e.morceaux.forEach((m, i) => {
+    if (!m.passage || e.morceaux[i - 1]?.passage === m.passage) return;
+    const nd = fmt(m.cv / 1.852, 1);
+    raisons.push(m.infranchissable ? `<b>${esc(m.passage)} vers ${hTxt(m.t)} : courant contraire de ${nd} nœuds, infranchissable.</b> Change l'heure ou le sens.`
+      : m.cv < 0.9 ? `${esc(m.passage)} vers ${hTxt(m.t)} : proche de l'étale (${nd} nd).`
+      : Math.abs(m.axial) < 0.5 * m.cv ? `${esc(m.passage)} vers ${hTxt(m.t)} : courant de ${nd} nœuds de travers, il te fait dériver.`
+      : `${esc(m.passage)} vers ${hTxt(m.t)} : courant ${m.axial >= 0 ? 'porteur' : 'contraire'} de ${nd} nœuds (${fmt(Math.abs(m.axial) / 1.852, 1)} dans ton axe).`);
+  });
+  if (COURANT.passages.length && !COURANT.vives && S.eau === 'mer') raisons.push('Marée indisponible ici : le courant des passages n\'est pas pris en compte.');
   if (e.morceaux.some(m => m.pluie > 0.5)) raisons.push('Averses possibles.');
   if (S.eau === 'mer' && !D.mar) raisons.push('Pas de données de mer ici : vérifie l\'état de mer sur Ifremer.');
   const src = [...new Set(e.morceaux.map(m => m.src).filter(Boolean))];
@@ -477,7 +532,7 @@ function meteoCarte(h) {
       L.circleMarker(p, { radius: 9, color: '#fff', weight: 3, fillColor: '#d6127e', fillOpacity: 1, interactive: false }).addTo(cMeteo);
     }
   }
-  solH = h; placeSoleil();
+  solH = h; placeSoleil(); dessinePassages(h);
   // Légende de l'heure
   const met = D.met; if (!met) return;
   const s = soleil(met.t0 + h * 36e5, S.A[0], S.A[1]);
@@ -507,13 +562,13 @@ function tables(e) {
   // Regroupe les morceaux consécutifs aux conditions identiques
   const grp = [];
   for (const m of e.morceaux) {
-    const cle = `${m.vent}|${m.abri}|${m.cour}|${m.solFace}|${niveau(m.ratio)}`, g = grp[grp.length - 1];
+    const cle = `${m.vent}|${m.abri}|${m.cour}|${m.solFace}|${niveau(m.ratio)}|${m.passage || ''}`, g = grp[grp.length - 1];
     if (g && g.cle === cle) { g.km += m.km; g.caps.push(m.cap); } else grp.push({ cle, m, km: m.km, caps: [m.cap], debut: m.debutKm });
   }
   const VT = { face: 'de face', dos: 'dans le dos', travers: 'de travers' };
   $('tMorceaux').innerHTML = `<thead><tr><th>Du km</th><th>Heure</th><th>Cap</th><th>Vent</th><th>Courant</th><th>Soleil</th><th>État</th></tr></thead><tbody>` +
     grp.map(g => `<tr><td>${fmt(g.debut, 1)} → ${fmt(g.debut + g.km, 1)}</td><td>${hTxt(g.m.t)}</td><td>${card(g.caps[0])}</td>
-      <td>${fmt(g.m.v)} nd ${VT[g.m.vent] || ''}${g.m.abri ? ', abrité' : ''}</td><td>${g.m.cour ? (g.m.cour === 'contre' ? 'contre' : 'porteur') : '–'}</td>
+      <td>${fmt(g.m.v)} nd ${VT[g.m.vent] || ''}${g.m.abri ? ', abrité' : ''}</td><td>${g.m.passage ? esc(g.m.passage) + ' ' + fmt(g.m.cv / 1.852, 1) + ' nd ' : ''}${g.m.cour ? (g.m.cour === 'contre' ? 'contre' : 'porteur') : g.m.passage ? '' : '–'}</td>
       <td>${g.m.solFace ? 'de face' : g.m.solGene > 0 ? 'voilé' : '–'}</td><td><span class="tag ${niveau(g.m.ratio)}">${NIV[niveau(g.m.ratio)]}</span></td></tr>`).join('') + '</tbody>';
   const met = D.met, mm = D.mar, rows = [];
   for (let h = 6; h < Math.min(22, met.time.length); h++) {
@@ -536,7 +591,7 @@ function liens() {
 }
 
 // ---------- Démarrage ----------
-montreLim(); $('kmBox').hidden = S.mode === 'ab'; dessinePoints(); peintRayon(); liens();
+montreLim(); $('kmBox').hidden = S.mode === 'ab'; dessinePoints(); peintRayon(); liens(); listePass(); dessinePassages();
 majAR();
 if (S.trace && S.trace.length > 1) { ed.set(S.trace); $('outils').hidden = false; dessineTrace(); chargeEtAnalyse(); }
 window.__pret = true;

@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=11">
 <script>
   // Si quelque chose bloque, on l'affiche en haut de la page au lieu de rester muet
   window.__erreur = function (m) {
@@ -110,6 +110,21 @@
     <button class="btn" id="bProp">Proposer un itinéraire</button>
   </section>
 
+  <section class="card">
+    <h2>Passages à fort courant</h2>
+    <p class="aide">Ponts, goulets, entrées de rivière : là où le courant de marée est bien plus fort que ce que voit le modèle météo (par exemple le Pont Lorois). Le courant y est calculé à partir de la marée du jour.</p>
+    <div id="listePass"></div>
+    <p class="conseil" id="aidePass" hidden></p>
+    <div id="formPass" hidden>
+      <div class="grid2">
+        <label>Nom<input id="pNom" placeholder="Pont Lorois"></label>
+        <label>Courant max par grande marée (nœuds)<input type="number" id="pV" min="0.5" step="0.5" inputmode="decimal"></label>
+      </div>
+      <div class="ligne"><button class="btn2" id="pOk">Enregistrer</button><button class="lien" id="pAnn">Annuler</button></div>
+    </div>
+    <button class="btn2" id="bPass">Ajouter un passage</button>
+  </section>
+
   <details class="card plus">
     <summary><h2>Analyse morceau par morceau</h2></summary>
     <div class="scroll"><table id="tMorceaux" class="stack"></table></div>
@@ -128,7 +143,7 @@
 </main>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script type="module" src="js/main.js?v=10"></script>
+<script type="module" src="js/main.js?v=11"></script>
 <script nomodule>window.__erreur('ce navigateur est trop ancien pour l\'application. Mets à jour ton téléphone ou essaie Chrome.');</script>
 <script>setTimeout(function () { if (!window.__pret) window.__erreur('l\'application ne s\'est pas lancée'); }, 8000);</script>
 </body>

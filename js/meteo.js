@@ -65,3 +65,14 @@ export function extremes(s, niv) {
   }
   return out;
 }
+
+// Marnage de grande marée (vives-eaux) près d'un point : le plus grand écart du mois autour de la date
+export async function marnageVives(p) {
+  const url = `https://marine-api.open-meteo.com/v1/marine?latitude=${p[0].toFixed(3)}&longitude=${p[1].toFixed(3)}` +
+    `&hourly=sea_level_height_msl&past_days=15&forecast_days=16&cell_selection=sea&timezone=auto`;
+  if (!cache.has(url)) cache.set(url, getJSON(url).catch(e => { cache.delete(url); throw e; }));
+  const h = (await cache.get(url)).hourly, jours = new Map();
+  h.time.forEach((t, i) => { const v = h.sea_level_height_msl[i]; if (v == null) return; const d = t.slice(0, 10), j = jours.get(d) || [Infinity, -Infinity]; jours.set(d, [Math.min(j[0], v), Math.max(j[1], v)]); });
+  let max = 0; for (const [a, b] of jours.values()) max = Math.max(max, b - a);
+  return max > 0.2 ? max : null;
+}

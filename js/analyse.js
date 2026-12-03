@@ -1,5 +1,6 @@
 // Analyse d'un tracé : pour chaque morceau, l'heure de passage et les conditions rencontrées
 import { distKm, cap, diff, soleil, decale, RAD } from './util.js';
+import { passageSur, courantPassage } from './courant.js';
 
 // Conditions à une heure donnée (index dans la journée), pour un cap donné
 export function conditions(met, mar, h, capH, lim, lieu, G) {
@@ -53,12 +54,26 @@ export function evalue(pts, hDep, met, mar, lim, G, sc = 'moyen') {
     const tMid = t + L / lim.vit / 2, h = Math.floor(tMid);
     if (h >= met.v.length || met.v[h] == null) return null;
     const r = conditions(met, mar, h, c, lim, mid, G);
-    const vit = vitesse(lim.vit, r, c, sc), dt = L / vit;
+    let vit = vitesse(lim.vit, r, c, sc), dt = L / vit;
+    // Passage à fort courant : sur ~700 m autour, le courant local remplace celui du modèle
+    const ps = passageSur(pts[i], pts[i + 1]), cp = ps && courantPassage(ps, tMid);
+    if (cp) {
+      Object.assign(r, { cv: cp.cv, cd: cp.cd, passage: ps.nom, flot: cp.flot });
+      r.cour = cp.cv < 0.5 ? null : diff(c, cp.cd) <= 60 ? 'porteur' : diff(c, cp.cd + 180) <= 60 ? 'contre' : null;
+      const axial = cp.cv * Math.cos(diff(c, cp.cd) * RAD), Lp = Math.min(L, 0.7);
+      const vp = vitesse(lim.vit, r, c, sc);
+      dt = (L - Lp) / vit + Lp / vp; vit = L / dt;
+      r.axial = axial;
+      // Courant contraire plus fort que toi : infranchissable ; proche de ta vitesse : très difficile
+      if (-axial > 0.8 * lim.vit) { r.infranchissable = true; r.ratio = Math.max(r.ratio, 1.5); }
+      else if (-axial > 0.5 * lim.vit) r.ratio = Math.max(r.ratio, 0.9);
+    }
     if (t + dt > met.v.length) return null;
     morceaux.push({ a: pts[i], b: pts[i + 1], km: L, cap: c, t, dt, vit, debutKm: km, ...r });
     tot.km += L; tot[r.vent || 'travers'] += L; if (r.abri) tot.abri += L; if (r.solFace) tot.sol += L;
     if (r.cour) tot[r.cour] += L; if (r.vent === 'face' && r.abri) tot.faceAbri += L;
     max = Math.max(max, r.ratio);
+    if (r.passage && r.axial < 0) p += Math.min(L, 0.7) * (-r.axial / lim.vit) * 4;
     p += L * (r.ratio ** 2 * 3 + (r.vent === 'face' ? (r.v || 0) / (r.abri ? 16 : 8) : 0) - (r.vent === 'dos' ? 0.3 : 0) +
       (r.cour === 'contre' ? 1.2 : 0) - (r.cour === 'porteur' ? 0.4 : 0) + r.solGene * 0.6 + (r.pluie > 0.5 ? 0.5 : 0));
     t += dt; km += L;
