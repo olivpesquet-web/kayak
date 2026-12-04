@@ -1,5 +1,5 @@
 // Données OpenStreetMap (trait de côte, mises à l'eau, parkings) et temps de trajet en voiture
-import { distKm } from './util.js?v=18';
+import { distKm } from './util.js?v=19';
 
 const SERVEURS = [
   'https://overpass-api.de/api/interpreter',
@@ -101,14 +101,54 @@ export async function natureEau(liste) {
   }
 }
 
-// Temps de trajet en voiture depuis la maison (minutes). Estimation si le service ne répond pas.
-export async function tempsVoiture(home, pts) {
-  const estime = p => { const d = distKm(home, p) * 1.3; return d / (d < 15 ? 45 : 65) * 60; };
-  try {
-    const all = [home, ...pts].map(p => `${p[1].toFixed(5)},${p[0].toFixed(5)}`).join(';');
-    const r = await fetch(`https://router.project-osrm.org/table/v1/driving/${all}?sources=0&annotations=duration`);
-    const j = await r.json();
-    if (j.code !== 'Ok') throw new Error();
-    return j.durations[0].slice(1).map((s, i) => s == null ? estime(pts[i]) : s / 60);
-  } catch { return pts.map(estime); }
+// ---------- Temps de trajet en voiture ----------
+// Le calcul d'itinéraire (OSRM, sur les routes d'OpenStreetMap) donne un temps « idéal » : vitesse limite partout,
+// aucun ralentissement. En vrai, avec les kayaks sur le toit, les bourgs, les petites routes de bord de mer et la place
+// à trouver au parking, c'est plus long : on ajoute une marge, réglable (circulation fluide, normale ou chargée).
+export const ROUTE = { marge: 1.2, fixe: 3 };
+export const CIRCULATION = { fluide: { marge: 1.1, fixe: 2 }, normale: { marge: 1.2, fixe: 3 }, chargee: { marge: 1.45, fixe: 5 } };
+const brut = new Map(); // « départ>arrivée » → { s (secondes idéales), km, estime } ou { injoignable: true }
+const cleP = p => `${p[0].toFixed(4)},${p[1].toFixed(4)}`;
+async function osrm(dep, pts) {
+  const all = [dep, ...pts].map(p => `${p[1].toFixed(5)},${p[0].toFixed(5)}`).join(';');
+  const url = `https://router.project-osrm.org/table/v1/driving/${all}?sources=0&annotations=duration,distance`;
+  let err;
+  for (let essai = 0; essai < 3; essai++) {
+    try {
+      const r = await fetch(url), j = await r.json();
+      if (j.code === 'Ok') return j;
+      err = new Error(j.message || j.code);
+    } catch (e) { err = e; }
+    await pause(1200 * (essai + 1)); // serveur public : on patiente un peu avant de réessayer
+  }
+  throw err;
 }
+// Trajets de dep vers chaque point : temps idéal (secondes) et distance par la route.
+// Sans réponse du serveur : estimation prudente (détours des rias et des estuaires compris), signalée comme telle.
+export async function trajets(dep, pts) {
+  const cle = p => `${cleP(dep)}>${cleP(p)}`;
+  const manque = pts.filter((p, i) => !brut.has(cle(p)) && pts.findIndex(q => cle(q) === cle(p)) === i);
+  for (let k = 0; k < manque.length; k += 90) {
+    const lot = manque.slice(k, k + 90);
+    try {
+      const j = await osrm(dep, lot);
+      lot.forEach((p, i) => {
+        const s = j.durations?.[0]?.[i + 1], m = j.distances?.[0]?.[i + 1], snap = j.destinations?.[i + 1]?.distance ?? 0;
+        // pas de route (île sans pont…) ; un point à plus d'1,5 km de toute route n'est pas atteignable non plus.
+        // Entre la route connue et le point : chemin ou parking, au pas (environ 18 km/h).
+        brut.set(cle(p), s == null || snap > 1500 ? { injoignable: true } : { s: s + snap / 5, km: (m ?? 0) / 1000 + snap / 1000 });
+      });
+    } catch { /* on estimera ces points */ }
+  }
+  return pts.map(p => {
+    const b = brut.get(cle(p));
+    if (b) return b;
+    const d = distKm(dep, p) * 1.5;
+    return { s: d / 45 * 3600, km: d, estime: true };
+  });
+}
+// Minutes réelles à prévoir pour un trajet (marge de circulation comprise)
+export const minutesRoute = t => !t ? null : t.injoignable ? Infinity : t.s / 60 * ROUTE.marge + ROUTE.fixe;
+// Arrondi à 5 minutes, vers le haut
+export const cinq = m => m == null ? null : Math.max(5, Math.ceil(m / 5) * 5);
+export async function tempsVoiture(dep, pts) { return (await trajets(dep, pts)).map(minutesRoute); }

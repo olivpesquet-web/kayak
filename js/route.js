@@ -2,7 +2,7 @@
 // Principe : on découpe la zone en petites cases, on repère la terre et la mer grâce au trait de côte
 // (dans OpenStreetMap, la terre est toujours à gauche du trait), puis on cherche le chemin
 // qui reste à bonne distance du bord : ni trop près (rochers, déferlantes), ni trop au large.
-import { projection, simplifie, longueurKm, distKm, cap, cardL } from './util.js?v=18';
+import { projection, simplifie, longueurKm, distKm, cap, cardL } from './util.js?v=19';
 
 export function grille(ways, centre, demiM) {
   const P = projection(centre);
@@ -188,7 +188,7 @@ export function propositions(G, A, km, cote, iles = []) {
     const pts0 = via(G, [A, ...ordre, A]); const pts = pts0 && pourEdition(pts0);
     if (!pts) continue;
     const nomIle = iles.find(i => distKm(i.p, o.c) < Math.max(0.3, Math.sqrt(o.aire) / 1000))?.nom;
-    res.push({ nom: nomIle ? `Tour de ${nomIle}` : `Tour de l'île à ${Math.round(distKm(A, o.c) * 10) / 10} km`, pts, ile: true });
+    res.push({ nom: nomIle ? `Tour de ${nomIle}` : `Tour de l'île à ${String(Math.round(distKm(A, o.c) * 10) / 10).replace('.', ',')} km`, pts, ile: true });
   }
   return res;
 }

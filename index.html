@@ -2,28 +2,29 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#13242e">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b2433">
 <title>Sortie kayak</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=18">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=19">
 <script>
   // Si quelque chose bloque, on l'affiche en haut de la page au lieu de rester muet
   window.__erreur = function (m) {
     var b = document.getElementById('bug');
     if (!b) { b = document.createElement('p'); b.id = 'bug'; b.setAttribute('role', 'alert');
-      b.style.cssText = 'margin:0;padding:10px 14px;background:#b3261e;color:#fff;font:600 15px system-ui,sans-serif';
+      b.style.cssText = 'margin:0;padding:10px 14px;background:#b3261e;color:#fff;font:600 15px system-ui,sans-serif;position:relative;z-index:3000';
       (document.body || document.documentElement).prepend(b); }
     if (b.dataset.m) return; // on garde la première erreur, c'est la vraie cause
     b.dataset.m = m;
     b.textContent = 'Erreur : ' + m + ' — fais une capture d\'écran pour Claude, puis recharge la page.';
   };
   // Fichiers de l'appli (à tenir à jour si on en ajoute un) : si l'un ne se charge pas, on dit lequel
-  var MODULES = ['main', 'util', 'meteo', 'courant', 'osm', 'options', 'route', 'tuiles', 'goulets', 'calcul', 'editeur', 'boussole', 'gpx', 'beaux', 'vendor/vt'];
+  var MODULES = ['main', 'util', 'meteo', 'courant', 'osm', 'options', 'route', 'tuiles', 'goulets', 'calcul', 'editeur', 'gpx', 'beaux', 'meteocarte', 'jours', 'carnet', 'vendor/vt'];
   function diagnostic(v) {
     window.__diag = true; var ko = [];
     Promise.all(MODULES.map(function (m) {
@@ -40,6 +41,7 @@
   window.addEventListener('error', function (e) {
     var g = e.target && e.target.tagName; if (g === 'IMG') return; // une tuile de carte manquante n'est pas grave
     if (g === 'SCRIPT' && e.target.type === 'module') { diagnostic((/v=(\d+)/.exec(e.target.src) || [])[1] || ''); return; }
+    if (g === 'LINK' && /fonts\.googleapis/.test(e.target.href || '')) return; // sans la police, l'appli marche quand même
     var t = (g === 'SCRIPT' || g === 'LINK') && (e.target.src || e.target.href);
     window.__erreur(t ? 'fichier non chargé (' + t.split('/').pop() + ')' : (e.message || 'inconnue') + (e.lineno ? ' (ligne ' + e.lineno + ')' : ''));
   }, true);
@@ -47,147 +49,304 @@
 </script>
 </head>
 <body>
-<header class="top">
-  <h1>Sortie kayak</h1>
-  <span id="etat" class="etat" role="status"></span>
+<!-- Icônes (dessinées pour l'appli) -->
+<svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <symbol id="i-kayak" viewBox="0 0 24 24"><path d="M2 14.5c4.5 3 15.5 3 20 0-4.5-3-15.5-3-20 0Z"/><path d="M6.5 4.5 17.5 20.5"/><path d="M4.6 2.6 7.6 6.4M16.4 18.6l3 3.8"/></symbol>
+    <symbol id="i-route" viewBox="0 0 24 24"><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="5.5" r="2.5"/><path d="M8 18.5h7.5a3.5 3.5 0 0 0 0-7h-7a3.5 3.5 0 0 1 0-7H16"/></symbol>
+    <symbol id="i-wind" viewBox="0 0 24 24"><path d="M3 8.5h10.5a3 3 0 1 0-3-3"/><path d="M3 12.5h15a3 3 0 1 1-3 3"/><path d="M3 16.5h6"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 9.8V20h13V9.8"/><path d="M10 20v-5.5h4V20"/></symbol>
+    <symbol id="i-car" viewBox="0 0 24 24"><path d="M5 17H3.5v-4.2L5.8 8a1.6 1.6 0 0 1 1.5-1h9.4a1.6 1.6 0 0 1 1.5 1l2.3 4.8V17H19"/><path d="M3.5 12.5h17"/><circle cx="7.5" cy="17" r="2"/><circle cx="16.5" cy="17" r="2"/><path d="M9.5 17h5"/></symbol>
+    <symbol id="i-pump" viewBox="0 0 24 24"><path d="M8.5 3h7M12 3v5"/><rect x="8" y="8" width="8" height="12" rx="2"/><path d="M16 12h2.5a2 2 0 0 1 2 2v6"/></symbol>
+    <symbol id="i-walk" viewBox="0 0 24 24"><circle cx="13.5" cy="4.5" r="1.8"/><path d="M9.5 21 12 14.5l3 2.5V21"/><path d="m7 11.5 3.5-3.2 3 1.4 2 3.3 2.5.5"/><path d="M12.5 9 12 14.5"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M4 9h12.5v4.5A5.5 5.5 0 0 1 11 19H9.5A5.5 5.5 0 0 1 4 13.5V9Z"/><path d="M16.5 10.5H18a2.5 2.5 0 0 1 0 5h-1.6"/><path d="M8 3.5c-.8 1 .8 1.6 0 3M12 3.5c-.8 1 .8 1.6 0 3"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5.5 21V3.5"/><path d="M5.5 4h12l-2.5 4 2.5 4h-12"/></symbol>
+    <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5 8.5h14L18 20H6L5 8.5Z"/><path d="M9 8.5V7a3 3 0 0 1 6 0v1.5"/></symbol>
+    <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 8h14l-3.5-3.5"/><path d="M20 16H6l3.5 3.5"/></symbol>
+    <symbol id="i-parking" viewBox="0 0 24 24"><rect x="4" y="3.5" width="16" height="17" rx="3.5"/><path d="M10 16.5v-9h3a3 3 0 0 1 0 6h-3"/></symbol>
+    <symbol id="i-sunset" viewBox="0 0 24 24"><path d="M7 17a5 5 0 0 1 10 0"/><path d="M2.5 17h19M5 20.5h14"/><path d="M12 5v3.5M5.3 9.8l1.6 1.6M18.7 9.8l-1.6 1.6"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></symbol>
+    <symbol id="i-wave" viewBox="0 0 24 24"><path d="M2 10c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 5 2"/><path d="M2 16c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 5 2"/></symbol>
+    <symbol id="i-current" viewBox="0 0 24 24"><path d="M3 9h15.5l-3.5-3.5"/><path d="M3 15h9.5l-3.5 3.5"/></symbol>
+    <symbol id="i-tide" viewBox="0 0 24 24"><path d="M2 14.5c3 0 3-6 6.5-6s3.5 6 7 6 3-4 6.5-4"/><path d="M2 20h20"/></symbol>
+    <symbol id="i-therm" viewBox="0 0 24 24"><path d="M14 14.6V5a2 2 0 0 0-4 0v9.6a4 4 0 1 0 4 0Z"/><path d="M12 9v7"/></symbol>
+    <symbol id="i-rain" viewBox="0 0 24 24"><path d="M7 15.5a4.5 4.5 0 1 1 .9-8.9A6 6 0 0 1 19.4 9a3.3 3.3 0 0 1-1 6.5H7Z"/><path d="m8.5 18.5-1 2.5M12.5 18.5l-1 2.5M16.5 18.5l-1 2.5"/></symbol>
+    <symbol id="i-storm" viewBox="0 0 24 24"><path d="M7 14.5a4.5 4.5 0 1 1 .9-8.9A6 6 0 0 1 19.4 8a3.3 3.3 0 0 1-1 6.5"/><path d="m12.5 12-3 5h4l-2.5 5"/></symbol>
+    <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.5 2.5 20h19L12 3.5Z"/><path d="M12 10v4.5M12 17.2v.1"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.6v.1"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m4.5 12.5 5 5 10-11"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><circle cx="18" cy="5.5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="m8.2 10.8 7.6-4.1M8.2 13.2l7.6 4.1"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="m9 15 2 2 4-4"/></symbol>
+    <symbol id="i-nav" viewBox="0 0 24 24"><path d="M3.5 11 20.5 3.5 13 20.5l-2-7.5-7.5-2Z"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></symbol>
+    <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
+    <symbol id="i-family" viewBox="0 0 24 24"><circle cx="8.5" cy="7" r="2.6"/><circle cx="16.5" cy="9.3" r="2"/><path d="M4 20v-3.2a4.5 4.5 0 0 1 9 0V20"/><path d="M13.6 20v-2.6a3 3 0 0 1 6 0V20"/></symbol>
+    <symbol id="i-solo" viewBox="0 0 24 24"><circle cx="12" cy="7" r="3"/><path d="M6 20.5v-2.5a6 6 0 0 1 12 0v2.5"/></symbol>
+    <symbol id="i-loop" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4v4.5H15"/></symbol>
+    <symbol id="i-oneway" viewBox="0 0 24 24"><circle cx="4.5" cy="12" r="2"/><path d="M6.5 12h13"/><path d="m14.5 6.5 5.5 5.5-5.5 5.5"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6.5h9M17 6.5h3M4 12h3M11 12h9M4 17.5h11M19 17.5h1"/><circle cx="15" cy="6.5" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17.5" r="2"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="m4 7 2 2 3.5-3.5M4 15.5l2 2 3.5-3.5"/><path d="M12.5 8h7.5M12.5 16.5h7.5"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5-12-7.5Z"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><path d="M7.5 5v14M16.5 5v14"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><path d="M5 3.5h3.5l1.7 4.3-2.2 1.4a11 11 0 0 0 6.8 6.8l1.4-2.2 4.3 1.7V19a1.5 1.5 0 0 1-1.6 1.5A16.5 16.5 0 0 1 3.5 5.1 1.5 1.5 0 0 1 5 3.5Z"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8L12 3.5Z"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/></symbol>
+    <symbol id="i-gpx" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="6"/><circle cx="12" cy="12" r="3.5"/><path d="M12 10v2l1.2 1"/></symbol>
+  </defs>
+</svg>
+
+<header class="appbar">
+  <a class="marque" href="#carteSortie" aria-label="Sortie kayak, haut de page">
+    <span class="logo"><svg class="ic"><use href="#i-kayak"/></svg></span>
+    <span class="nomApp"><b>Sortie kayak</b><small id="sousTitre">Mer, kayak et paddle</small></span>
+  </a>
+  <span id="etat" class="etat" role="status" aria-live="polite"></span>
 </header>
 
-<div id="carte"></div>
-<div class="barre" id="barre" hidden>
-  <p class="bandeau" id="bandeau" hidden></p>
-  <label class="heure"><span id="hLabel">10:00</span>
-    <input type="range" id="hSlide" min="6" max="21" step="0.25" value="10" aria-label="Heure affichée sur la carte">
-  </label>
-  <p class="legende" id="legende"></p>
+<div class="app">
+  <div class="vue">
+    <div id="carte" aria-label="Carte de la sortie"></div>
+    <div class="barre" id="barre" hidden>
+      <p class="bandeau" id="bandeau" hidden></p>
+      <label class="heure"><span id="hLabel">10:00</span>
+        <input type="range" id="hSlide" min="6" max="21" step="0.25" value="10" aria-label="Heure affichée sur la carte">
+      </label>
+      <p class="legende" id="legende"></p>
+    </div>
+  </div>
+
+  <main class="panneau">
+    <nav class="onglets" id="nav" aria-label="Aller à">
+      <a href="#carteSortie" data-c="carteSortie"><svg class="ic"><use href="#i-kayak"/></svg><span>Sortie</span></a>
+      <a href="#comparer" data-c="comparer"><svg class="ic"><use href="#i-route"/></svg><span>Options</span></a>
+      <a href="#meteoCard" data-c="meteoCard"><svg class="ic"><use href="#i-wind"/></svg><span>Météo</span></a>
+      <a href="#synthese" data-c="synthese"><svg class="ic"><use href="#i-clock"/></svg><span>Journée</span></a>
+      <a href="#plus" data-c="plus"><svg class="ic"><use href="#i-more"/></svg><span>Plus</span></a>
+    </nav>
+
+    <section class="card" id="carteSortie">
+      <h2 class="titreSec"><span class="pastille"><svg class="ic"><use href="#i-kayak"/></svg></span>Ta sortie</h2>
+      <div class="etape" id="etapeBase">
+        <span class="num1">1</span>
+        <div>
+          <h3>Ton camp de base</h3>
+          <p class="aide" id="infoBase">Touche la carte là où tu dors (location, camping…), ou utilise ta position.</p>
+          <div class="ligne"><button class="btn2" id="bBase" aria-pressed="false"><svg class="ic"><use href="#i-pin"/></svg>Placer sur la carte</button><button class="btn2" id="geo"><svg class="ic"><use href="#i-locate"/></svg>Ma position</button></div>
+        </div>
+      </div>
+      <div class="etape">
+        <span class="num1">2</span>
+        <div>
+          <h3>Qui part, et comment ?</h3>
+          <div class="seg ico" id="profil"><button data-v="famille"><svg class="ic"><use href="#i-family"/></svg>Famille</button><button data-v="solo"><svg class="ic"><use href="#i-solo"/></svg>Solo</button></div>
+          <div class="seg ico" id="mode"><button data-v="ar"><svg class="ic"><use href="#i-loop"/></svg>Boucle</button><button data-v="ab"><svg class="ic"><use href="#i-oneway"/></svg>Aller simple</button></div>
+        </div>
+      </div>
+      <div class="etape">
+        <span class="num1">3</span>
+        <div>
+          <h3>Quel jour ?</h3>
+          <label class="jourL">Jour de la sortie<input type="date" id="jour"></label>
+          <div id="jours" hidden></div>
+        </div>
+      </div>
+      <div class="etape">
+        <span class="num1">4</span>
+        <div>
+          <h3>Jusqu'à combien de route ?</h3>
+          <div class="seg" id="rayon"><button data-v="20">20 min</button><button data-v="40">40 min</button><button data-v="60">1 h</button></div>
+          <details class="reglages">
+            <summary><svg class="ic"><use href="#i-sliders"/></svg>Fixer l'heure ou la distance (facultatif)</summary>
+            <div class="grid2">
+              <label>Départ<input type="time" id="heure" step="900"></label>
+              <label id="kmBox">Distance (km)<input type="number" id="km" min="1" step="0.5" inputmode="decimal" placeholder="auto"></label>
+            </div>
+            <button class="lien" id="bAuto" hidden>Revenir à l'heure et la distance automatiques</button>
+          </details>
+          <p class="aide" id="autoTxt"></p>
+        </div>
+      </div>
+      <button class="btn" id="bOptions"><svg class="ic"><use href="#i-route"/></svg>Trouver 3 options</button>
+      <details class="reglages">
+        <summary><svg class="ic"><use href="#i-sliders"/></svg>Mes limites pour ce profil</summary>
+        <div class="grid2">
+          <label>Vent moyen max (nœuds)<input type="number" id="lVent" min="0" step="1"></label>
+          <label>Rafales max (nœuds)<input type="number" id="lRaf" min="0" step="1"></label>
+          <label>Vagues max (m)<input type="number" id="lVag" min="0" step="0.1"></label>
+          <label>Vitesse sans vent (km/h)<input type="number" id="lVit" min="1" step="0.5"></label>
+          <label>Distance mini (km)<input type="number" id="lDmin" min="0" step="1"></label>
+          <label>Distance maxi (km)<input type="number" id="lDmax" min="0" step="1"></label>
+        </div>
+        <button class="lien" id="resetLim">Revenir aux valeurs par défaut</button>
+      </details>
+    </section>
+
+    <section class="card" id="comparer" hidden>
+      <h2 class="titreSec"><span class="pastille"><svg class="ic"><use href="#i-route"/></svg></span>Comparer les options</h2>
+      <div class="scroll"><table class="cmp" id="tCmp"></table></div>
+      <p class="aide">Case verte : la meilleure des options pour ce critère. Voiture : depuis le camp de base jusqu'au parking, circulation comprise. Marche : du parking jusqu'à l'eau. Pauses : plages et criques à moins de 300 m du parcours.</p>
+      <button class="btn btn3" id="bAutres"><svg class="ic"><use href="#i-loop"/></svg>Me proposer 3 autres options</button>
+    </section>
+
+    <section class="card meteo" id="meteoCard" hidden>
+      <div class="mtete">
+        <h2 class="titreSec"><span class="pastille bleu"><svg class="ic"><use href="#i-wind"/></svg></span>Météo sur l'eau</h2>
+        <span class="mTitre" id="mTitre"></span>
+      </div>
+      <div class="mcouches">
+        <div class="seg petit" id="mCouche"><button data-v="vent" aria-pressed="true"><svg class="ic"><use href="#i-wind"/></svg>Vent</button><button data-v="vagues" aria-pressed="false"><svg class="ic"><use href="#i-wave"/></svg>Vagues</button></div>
+        <label class="bascule"><input type="checkbox" id="mAnim" checked><span>Animation</span></label>
+      </div>
+      <div class="mbox" id="mBox">
+        <div id="carteMeteo" aria-label="Carte du vent et des vagues"></div>
+        <p class="mattente" id="mAttente" hidden></p>
+        <button class="mplein" id="mPlein" aria-pressed="false" aria-label="Plein écran"><svg class="ic"><use href="#i-expand"/></svg><span>Plein écran</span></button>
+        <div class="mpied">
+          <div class="mheure">
+            <button class="mplay" id="mPlay" aria-pressed="false" aria-label="Faire défiler les heures"><svg class="ic"><use href="#i-play"/></svg></button>
+            <span class="mhl" id="mHLabel">12:00</span>
+            <input type="range" id="mH" min="6" max="21" step="1" value="12" aria-label="Heure de la carte météo">
+          </div>
+          <div class="mechelle" id="mEchelle"></div>
+        </div>
+      </div>
+      <p class="aide" id="mInfo"></p>
+      <div class="mpoint">
+        <p id="mPointTxt"></p>
+        <div class="scroll"><table class="wg" id="mTable"></table></div>
+      </div>
+      <details class="reglages">
+        <summary><svg class="ic"><use href="#i-info"/></svg>Comment la côte change le vent et les vagues</summary>
+        <div class="explique">
+          <p>Le vent vient du modèle <b>AROME</b> de Météo-France (mailles de 1,3 km), pris sur la mer. L'appli l'affine ensuite case par case (30 à 180 m) avec le trait de côte :</p>
+          <ul>
+            <li><b>Abri</b> : derrière une terre, le vent tombe au ras du bord (jusqu'à −45 %) et se rétablit sur 1 à 2 km d'eau libre, avec des rafales plus irrégulières.</li>
+            <li><b>Pointe</b> : le vent qui longe la côte accélère en contournant une pointe ou un cap (jusqu'à +20 %).</li>
+            <li><b>Goulet</b> : entre deux terres proches, dans l'axe du vent, il s'engouffre (jusqu'à +30 %).</li>
+            <li><b>Côte</b> : vent le long de la côte avec la terre à droite (dos au vent), un peu plus fort ; terre à gauche, un peu plus faible.</li>
+            <li><b>Vagues</b> : la houle du large n'entre que là où l'eau est ouverte dans sa direction ; ailleurs, il reste le clapot levé par le vent sur la distance d'eau libre.</li>
+          </ul>
+          <p>Ce sont des ordres de grandeur prudents, pas une mesure. Les rochers isolés et les effets du relief à terre ne sont pas pris en compte.</p>
+        </div>
+      </details>
+    </section>
+
+    <section id="synthese" class="card verdict" hidden></section>
+
+    <section id="programme" class="card" hidden>
+      <h2 class="titreSec"><span class="pastille"><svg class="ic"><use href="#i-clock"/></svg></span>Ta journée</h2>
+      <div class="ruban" id="ruban"></div>
+      <ol class="prog" id="prog"></ol>
+      <div class="actions" id="actions"></div>
+      <div class="pauseBloc">
+        <h3><svg class="ic"><use href="#i-pause"/></svg>Pause pendant la sortie</h3>
+        <div class="seg petit" id="pauseSeg"><button data-v="0">Aucune</button><button data-v="15">15 min</button><button data-v="30">30 min</button><button data-v="60">1 h</button><button data-v="90">1 h 30</button></div>
+        <label class="enLigne">Autre durée (min)<input type="number" id="pPause" min="0" step="5" inputmode="numeric"></label>
+      </div>
+      <details class="reglages">
+        <summary><svg class="ic"><use href="#i-sliders"/></svg>Temps de préparation et de route</summary>
+        <div class="grid2">
+          <label>Gonflage et préparation (min)<input type="number" id="pGonf" min="0" step="5" inputmode="numeric"></label>
+          <label>Dégonflage et rangement (min)<input type="number" id="pRang" min="0" step="5" inputmode="numeric"></label>
+        </div>
+        <p class="sousTitre">Circulation sur la route</p>
+        <div class="seg petit" id="pCirc"><button data-v="fluide">Fluide</button><button data-v="normale">Normale</button><button data-v="chargee">Chargée</button></div>
+        <p class="aide" id="circAide"></p>
+      </details>
+      <div class="mareeBloc">
+        <h3><svg class="ic"><use href="#i-tide"/></svg>Marée du jour</h3>
+        <div class="fig" id="mareeFig"></div>
+      </div>
+      <p class="aide">Horaires arrondis à 10 minutes. La pause compte dans le calcul : la météo et la marée du retour sont prises à la bonne heure. Elle est placée sur une plage ou une crique proche du milieu du parcours quand il y en a une.</p>
+    </section>
+
+    <section id="sacCard" class="card" hidden>
+      <h2 class="titreSec"><span class="pastille sable"><svg class="ic"><use href="#i-list"/></svg></span>À emporter</h2>
+      <p class="aide" id="sacAide"></p>
+      <ul class="sac" id="sac"></ul>
+      <button class="lien" id="sacRaz">Tout décocher</button>
+    </section>
+
+    <section id="outils" class="card" hidden>
+      <h2 class="titreSec"><span class="pastille"><svg class="ic"><use href="#i-pen"/></svg></span>Ajuster le tracé</h2>
+      <p class="aide">Fais glisser un point pour le déplacer. Fais glisser un petit rond pour ajouter un point. Touche un point pour pouvoir le supprimer. Zoome sur la carte pour être plus précis.</p>
+      <div class="ligne">
+        <button class="btn2" id="bModif" aria-pressed="false">Modifier</button>
+        <button class="btn2" id="bDessin" aria-pressed="false">Dessiner</button>
+        <button class="btn2" id="bAnnul">Annuler</button>
+        <button class="btn2" id="bVider">Effacer</button>
+        <button class="btn2" id="bAR" aria-pressed="false">Retour par le même chemin</button>
+      </div>
+      <p class="aide" id="infoTrace"></p>
+      <button class="btn btn3" id="bGPX"><svg class="ic"><use href="#i-gpx"/></svg>Envoyer à ma montre (GPX)</button>
+      <details class="aide garmin">
+        <summary>Comment l'envoyer sur la Fenix 5</summary>
+        <ol>
+          <li>Touche « Envoyer à ma montre » et choisis <b>Connect</b> (Garmin Connect) dans le menu de partage. S'il n'apparaît pas, enregistre le fichier puis, sur connect.garmin.com : Entraînement et planification, Parcours, Importer.</li>
+          <li>Dans Garmin Connect, ouvre le parcours puis « Envoyer vers l'appareil », et synchronise la montre.</li>
+          <li>Sur la Fenix 5 : lance ton activité, puis dans le menu, Navigation, Parcours. Les intitulés peuvent varier légèrement selon la version.</li>
+        </ol>
+      </details>
+    </section>
+
+    <section id="propos" class="card" hidden>
+      <h2 class="titreSec"><span class="pastille"><svg class="ic"><use href="#i-route"/></svg></span>Autres itinéraires depuis ce départ</h2>
+      <div id="listeProp"></div>
+    </section>
+
+    <div id="plus">
+      <details class="card plus">
+        <summary><h2 class="titreSec"><span class="pastille"><svg class="ic"><use href="#i-pin"/></svg></span>Je sais déjà d'où partir</h2></summary>
+        <div class="seg" id="eau"><button data-v="mer">Mer</button><button data-v="riviere">Rivière</button><button data-v="lac">Lac</button></div>
+        <p class="aide">Toucher la carte place :</p>
+        <div class="seg petit" id="placer"><button data-v="home">Camp de base</button><button data-v="A">Mise à l'eau</button><button data-v="B">Arrivée B</button></div>
+        <p class="aide" id="infoLieu"></p>
+        <button class="btn" id="bProp"><svg class="ic"><use href="#i-route"/></svg>Proposer un itinéraire</button>
+      </details>
+
+      <section class="card" id="passages">
+        <h2 class="titreSec"><span class="pastille bleu"><svg class="ic"><use href="#i-current"/></svg></span>Passages à fort courant</h2>
+        <p class="aide">Ponts, goulets, entrées de ria : le courant de marée y est bien plus fort que ce que voit le modèle météo (par exemple le Pont Lorois). L'appli les repère seule sur la carte et estime leur courant d'après la taille du bassin qui se remplit derrière. Heure par heure, elle suit la marée du jour. Si tu connais la vraie valeur, corrige-la.</p>
+        <div id="listePass"></div>
+        <p class="conseil" id="aidePass" hidden></p>
+        <div id="formPass" hidden>
+          <div class="grid2">
+            <label>Nom<input id="pNom" placeholder="Pont Lorois"></label>
+            <label>Courant max par grande marée (nœuds)<input type="number" id="pV" min="0.5" step="0.5" inputmode="decimal"></label>
+          </div>
+          <div class="ligne"><button class="btn2" id="pOk">Enregistrer</button><button class="lien" id="pAnn">Annuler</button></div>
+        </div>
+        <button class="btn2" id="bPass">Ajouter un passage oublié</button>
+      </section>
+
+      <details class="card plus">
+        <summary><h2 class="titreSec"><span class="pastille"><svg class="ic"><use href="#i-list"/></svg></span>Analyse morceau par morceau</h2></summary>
+        <div class="scroll"><table id="tMorceaux" class="stack"></table></div>
+      </details>
+      <details class="card plus">
+        <summary><h2 class="titreSec"><span class="pastille"><svg class="ic"><use href="#i-tide"/></svg></span>Heure par heure et marée</h2></summary>
+        <div class="scroll"><table id="tHeures"></table></div>
+        <p class="aide" id="maree"></p>
+      </details>
+
+      <section class="card">
+        <h2 class="titreSec"><span class="pastille"><svg class="ic"><use href="#i-nav"/></svg></span>Vérifier ailleurs</h2>
+        <div class="liens" id="liens"></div>
+      </section>
+      <section class="card urgence">
+        <svg class="ic"><use href="#i-phone"/></svg>
+        <p><b>Urgence en mer : 196</b> (CROSS, depuis un portable) ou 112. VHF : canal 16.</p>
+      </section>
+      <p class="note">Aide à la décision. Le tracé proposé ne connaît ni les rochers isolés ni les zones interdites : vérifie-le sur une carte marine. Vent : Météo-France (AROME) via Open-Meteo · Mer : Open-Meteo Marine · Cartes : © contributeurs OpenStreetMap, © CARTO · Itinéraires routiers : OSRM.</p>
+    </div>
+  </main>
 </div>
 
-<main>
-  <section class="card" id="carteSortie">
-    <h2>Ta sortie</h2>
-    <div class="seg" id="profil"><button data-v="famille">Famille</button><button data-v="solo">Solo</button></div>
-    <div class="seg" id="mode"><button data-v="ar">Boucle</button><button data-v="ab">Aller simple</button></div>
-    <label>Jour<input type="date" id="jour"></label>
-    <details class="reglages">
-      <summary>Fixer l'heure ou la distance (facultatif)</summary>
-      <div class="grid2">
-        <label>Départ<input type="time" id="heure" step="900"></label>
-        <label id="kmBox">Distance (km)<input type="number" id="km" min="1" step="0.5" inputmode="decimal" placeholder="auto"></label>
-      </div>
-      <button class="lien" id="bAuto" hidden>Revenir à l'heure et la distance automatiques</button>
-    </details>
-    <p class="aide" id="autoTxt"></p>
-    <h3>Ton camp de base</h3>
-    <p class="aide" id="infoBase">Touche la carte là où tu dors (location, camping…), ou utilise ta position.</p>
-    <div class="ligne"><button class="btn2" id="bBase" aria-pressed="false">Placer sur la carte</button><button class="btn2" id="geo">Ma position</button></div>
-    <h3>Jusqu'à combien de route ?</h3>
-    <div class="seg" id="rayon"><button data-v="20">20 min</button><button data-v="40">40 min</button><button data-v="60">1 h</button></div>
-    <button class="btn" id="bOptions">Trouver 3 options</button>
-    <details class="reglages">
-      <summary>Mes limites pour ce profil</summary>
-      <div class="grid2">
-        <label>Vent moyen max (nœuds)<input type="number" id="lVent" min="0" step="1"></label>
-        <label>Rafales max (nœuds)<input type="number" id="lRaf" min="0" step="1"></label>
-        <label>Vagues max (m)<input type="number" id="lVag" min="0" step="0.1"></label>
-        <label>Vitesse sans vent (km/h)<input type="number" id="lVit" min="1" step="0.5"></label>
-        <label>Distance mini (km)<input type="number" id="lDmin" min="0" step="1"></label>
-        <label>Distance maxi (km)<input type="number" id="lDmax" min="0" step="1"></label>
-      </div>
-      <button class="lien" id="resetLim">Revenir aux valeurs par défaut</button>
-    </details>
-  </section>
-
-  <section class="card" id="comparer" hidden>
-    <h2>Comparer les options</h2>
-    <div class="scroll"><table class="cmp" id="tCmp"></table></div>
-    <p class="aide">Case verte : la meilleure des options pour ce critère. Marche : du parking jusqu'au point de mise à l'eau. Pauses : plages et criques à moins de 300 m du parcours.</p>
-    <button class="btn" id="bAutres">Me proposer 3 autres options</button>
-  </section>
-
-  <section id="synthese" class="card verdict" hidden></section>
-
-  <section id="programme" class="card" hidden>
-    <h2>Programme de la journée</h2>
-    <ol class="prog" id="prog"></ol>
-    <h3>Pause pendant la sortie</h3>
-    <div class="seg petit" id="pauseSeg"><button data-v="0">Aucune</button><button data-v="15">15 min</button><button data-v="30">30 min</button><button data-v="60">1 h</button><button data-v="90">1 h 30</button></div>
-    <label>Autre durée de pause (min)<input type="number" id="pPause" min="0" step="5" inputmode="numeric"></label>
-    <div class="grid2">
-      <label>Gonflage et préparation (min)<input type="number" id="pGonf" min="0" step="5" inputmode="numeric"></label>
-      <label>Dégonflage et rangement (min)<input type="number" id="pRang" min="0" step="5" inputmode="numeric"></label>
-    </div>
-    <p class="aide">La pause est comptée dans le calcul : la météo et la marée du retour sont prises à la bonne heure. Elle est placée sur une plage ou une crique proche du milieu du parcours quand il y en a une.</p>
-  </section>
-
-  <section id="outils" class="card" hidden>
-    <h2>Ajuster le tracé</h2>
-    <p class="aide">Fais glisser un point pour le déplacer. Fais glisser un petit rond pour ajouter un point. Touche un point pour pouvoir le supprimer. Zoome sur la carte pour être plus précis.</p>
-    <div class="ligne">
-      <button class="btn2" id="bModif" aria-pressed="false">Modifier</button>
-      <button class="btn2" id="bDessin" aria-pressed="false">Dessiner</button>
-      <button class="btn2" id="bAnnul">Annuler</button>
-      <button class="btn2" id="bVider">Effacer</button>
-      <button class="btn2" id="bAR" aria-pressed="false">Retour par le même chemin</button>
-    </div>
-    <p class="aide" id="infoTrace"></p>
-    <button class="btn" id="bGPX">Envoyer à ma montre (GPX)</button>
-    <details class="aide garmin">
-      <summary>Comment l'envoyer sur la Fenix 5</summary>
-      <ol>
-        <li>Touche « Envoyer à ma montre » et choisis <b>Connect</b> (Garmin Connect) dans le menu de partage. S'il n'apparaît pas, enregistre le fichier puis, sur connect.garmin.com : Entraînement et planification, Parcours, Importer.</li>
-        <li>Dans Garmin Connect, ouvre le parcours puis « Envoyer vers l'appareil », et synchronise la montre.</li>
-        <li>Sur la Fenix 5 : lance ton activité, puis dans le menu, Navigation, Parcours. Les intitulés peuvent varier légèrement selon la version.</li>
-      </ol>
-    </details>
-  </section>
-
-  <section id="propos" class="card" hidden>
-    <h2>Autres itinéraires depuis ce départ</h2>
-    <div id="listeProp"></div>
-  </section>
-
-  <details class="card plus">
-    <summary><h2>Je sais déjà d'où partir</h2></summary>
-    <div class="seg" id="eau"><button data-v="mer">Mer</button><button data-v="riviere">Rivière</button><button data-v="lac">Lac</button></div>
-    <p class="aide">Toucher la carte place :</p>
-    <div class="seg petit" id="placer"><button data-v="home">Camp de base</button><button data-v="A">Mise à l'eau</button><button data-v="B">Arrivée B</button></div>
-    <p class="aide" id="infoLieu"></p>
-    <button class="btn" id="bProp">Proposer un itinéraire</button>
-  </details>
-
-  <section class="card">
-    <h2>Passages à fort courant</h2>
-    <p class="aide">Ponts, goulets, entrées de ria : le courant de marée y est bien plus fort que ce que voit le modèle météo (par exemple le Pont Lorois). L'appli les repère seule sur la carte et estime leur courant d'après la taille du bassin qui se remplit derrière. Heure par heure, elle suit la marée du jour. Si tu connais la vraie valeur, corrige-la.</p>
-    <div id="listePass"></div>
-    <p class="conseil" id="aidePass" hidden></p>
-    <div id="formPass" hidden>
-      <div class="grid2">
-        <label>Nom<input id="pNom" placeholder="Pont Lorois"></label>
-        <label>Courant max par grande marée (nœuds)<input type="number" id="pV" min="0.5" step="0.5" inputmode="decimal"></label>
-      </div>
-      <div class="ligne"><button class="btn2" id="pOk">Enregistrer</button><button class="lien" id="pAnn">Annuler</button></div>
-    </div>
-    <button class="btn2" id="bPass">Ajouter un passage oublié</button>
-  </section>
-
-  <details class="card plus">
-    <summary><h2>Analyse morceau par morceau</h2></summary>
-    <div class="scroll"><table id="tMorceaux" class="stack"></table></div>
-  </details>
-  <details class="card plus">
-    <summary><h2>Heure par heure et marée</h2></summary>
-    <div class="scroll"><table id="tHeures"></table></div>
-    <p class="aide" id="maree"></p>
-  </details>
-
-  <section class="card">
-    <h2>Vérifier ailleurs</h2>
-    <div class="liens" id="liens"></div>
-  </section>
-  <p class="note">Aide à la décision. Le tracé proposé ne connaît ni les rochers isolés ni les zones interdites : vérifie-le sur une carte marine. Vent : Météo-France (AROME) via Open-Meteo · Mer : Open-Meteo Marine · Carte et côtes : © contributeurs OpenStreetMap.</p>
-</main>
-
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script type="module" src="js/main.js?v=18"></script>
+<script type="module" src="js/main.js?v=19"></script>
 <script nomodule>window.__erreur('ce navigateur est trop ancien pour l\'application. Mets à jour ton téléphone ou essaie Chrome.');</script>
 <script>setTimeout(function () { if (!window.__pret && !window.__diag && !document.getElementById('bug')) window.__erreur('l\'application ne s\'est pas lancée'); }, 8000);</script>
 </body>

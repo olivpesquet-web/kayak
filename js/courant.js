@@ -4,7 +4,7 @@
 //   - il vaut la vitesse maximale indiquée quand la mer monte aussi vite qu'en grande marée (vives-eaux) ;
 //   - il porte dans le sens du flot quand la mer monte, dans le sens inverse quand elle descend.
 // C'est une approximation : dans certains goulets, l'étale est décalée par rapport à la pleine ou basse mer.
-import { projection, cardL } from './util.js?v=18';
+import { projection, cardL } from './util.js?v=19';
 
 export const COURANT = { passages: [], niv: null, vives: null };
 const RAYON = 0.35; // km autour du passage

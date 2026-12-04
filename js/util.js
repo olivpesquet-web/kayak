@@ -68,7 +68,7 @@ export function simplifie(pts, tol) {
 export const pad = n => String(n).padStart(2, '0');
 export const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 export const fmt = (x, d = 0) => x == null || isNaN(x) ? '–' : Number(x).toFixed(d).replace('.', ',');
-export const hhmm = h => `${Math.floor(h)} h ${pad(Math.round((h % 1) * 60))}`;
+export const hhmm = h => { const m = Math.round(h * 60); return `${Math.floor(m / 60)} h ${pad(m % 60)}`; };
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
 export const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* mémoire indisponible */ } };

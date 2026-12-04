@@ -3,15 +3,15 @@
 // 2. Pré-tri rapide : météo du jour sur chaque point (vent, vagues, abri), potentiel de beauté, temps de route.
 // 3. Zone par zone, dans l'ordre : mise à l'eau (plage ou bord de l'eau avec parking proche), itinéraires,
 //    meilleure heure, beauté du parcours. On garde la meilleure option de chaque zone, zones éloignées entre elles.
-import { distKm, cap, decale, longueurKm } from './util.js?v=18';
-import { zoneMer, parkings } from './tuiles.js?v=18';
-import { grilleTuiles, propositions, trajet, accroche } from './route.js?v=18';
-import { vent, mer, marnageVives } from './meteo.js?v=18';
-import { tempsVoiture } from './osm.js?v=18';
-import { goulets } from './goulets.js?v=18';
-import { COURANT } from './courant.js?v=18';
-import { evalue, meilleur, conditions, deJour } from './calcul.js?v=18';
-import { COINS } from './beaux.js?v=18';
+import { distKm, cap, decale, longueurKm } from './util.js?v=19';
+import { zoneMer, parkings } from './tuiles.js?v=19';
+import { grilleTuiles, propositions, trajet, accroche } from './route.js?v=19';
+import { vent, mer, marnageVives } from './meteo.js?v=19';
+import { tempsVoiture, trajets, minutesRoute } from './osm.js?v=19';
+import { goulets } from './goulets.js?v=19';
+import { COURANT } from './courant.js?v=19';
+import { evalue, meilleur, conditions, deJour } from './calcul.js?v=19';
+import { COINS } from './beaux.js?v=19';
 
 const RAYON = { 20: 18, 40: 38, 60: 60 };   // km à vol d'oiseau couverts selon le temps de route
 const pause = () => new Promise(r => setTimeout(r, 20));
@@ -163,7 +163,7 @@ async function detailZone(c, ctx, suivi, nomZone) {
   COURANT.passages = ctx.passages(auto);
   // Itinéraires
   suivi(`${nomZone} : itinéraires…`); await pause();
-  const routes = [];
+  let routes = [];
   for (const l of choisies) {
     if (!ab) {
       const vus = new Set();
@@ -181,6 +181,18 @@ async function detailZone(c, ctx, suivi, nomZone) {
       }
     }
   }
+  // Aller simple : la navette en voiture entre les deux bouts. Une traversée courte peut cacher un grand détour
+  // par la route (entrée de golfe, ria sans pont) : au-delà d'une demi-heure environ de navette, on écarte.
+  if (ab && routes.length) {
+    suivi(`${nomZone} : navettes en voiture…`);
+    for (const l of choisies) {
+      const rs = routes.filter(r => r.lance === l); if (!rs.length) continue;
+      const t = await trajets(l.p, rs.map(r => r.arrivee.p));
+      rs.forEach((r, i) => { r.navette = t[i]; r.navMin = minutesRoute(t[i]); });
+    }
+    const maxNav = Math.max(20, ctx.minutes * 0.75);
+    routes = routes.filter(r => !(r.navMin > maxNav));
+  }
   if (!routes.length) return null;
   const mil = ctx.km || (lim.dmin + lim.dmax) / 2, bas = ctx.km ? ctx.km * 0.8 : lim.dmin, haut = ctx.km ? ctx.km * 1.2 : lim.dmax;
   let top = null;
@@ -188,7 +200,7 @@ async function detailZone(c, ctx, suivi, nomZone) {
     const tout = r.ar ? [...r.pts, ...r.pts.slice(0, -1).reverse()] : r.pts;
     const b = meilleur(tout, met, mar, lim, G, true, hFixe)[0]; if (!b) continue;
     const km = longueurKm(tout), be = beaute(r.pts, G, z, r.ar, r.ile);
-    const score = b.p + 0.03 * Math.abs(km - mil) + 0.3 * Math.max(0, bas - km, km - haut) - 0.15 * be.etoiles + r.lance.marche / 3000;
+    const score = b.p + 0.03 * Math.abs(km - mil) + 0.3 * Math.max(0, bas - km, km - haut) - 0.15 * be.etoiles + r.lance.marche / 3000 + (r.navMin ? r.navMin / 100 : 0);
     if (!top || score < top.score) top = { r, b, tout, km, be, score };
   }
   if (!top) return null;
@@ -208,7 +220,7 @@ async function detailZone(c, ctx, suivi, nomZone) {
     nom = `Aller simple jusqu'à ${!['Plage', 'Crique', 'Bord de l\'eau'].includes(arrivee.nom) ? arrivee.nom : lieu ? lieu.nom : 'l\'arrivée'}`;
   }
   return { c, nomZone, nom, pts, tout, ar: !!r.ar, ile: !!r.ile, km: top.km, best: b, eR, eL, beaute: top.be, lance, arrivee,
-    G, z, met, mar, courant: { niv: COURANT.niv, vives: COURANT.vives, auto }, score: top.score };
+    G, z, met, mar, courant: { niv: COURANT.niv, vives: COURANT.vives, auto }, score: top.score, navette: r.navette || null };
 }
 
 // Nom de la zone : le lieu habité le plus proche
@@ -253,7 +265,13 @@ export function chercheur(ctx, suivi) {
         let opt = null;
         try { opt = await detailZone(o.p, ctx, suivi, nom); } catch (e) { console.warn('zone', nom, e); }
         if (!opt) { ratees.push(o.p); continue; }
-        Object.assign(opt, { voiture: Math.round(o.min), num: retenues.length + 1 });
+        // Temps de route jusqu'à la vraie mise à l'eau (et entre les deux bouts pour la navette d'un aller simple)
+        suivi(`${nom} : temps de route…`);
+        const [route] = await trajets(ctx.home, [opt.lance.p]);
+        const voiture = minutesRoute(route);
+        if (route.injoignable || voiture > ctx.minutes * 1.25 + 5) { ratees.push(o.p); continue; }
+        const navette = !opt.arrivee ? null : opt.navette && !opt.navette.estime ? opt.navette : (await trajets(opt.lance.p, [opt.arrivee.p]))[0];
+        Object.assign(opt, { route, navette, voiture, num: retenues.length + 1 });
         retenues.push(opt); trouvees++;
         surOption(opt);
       }

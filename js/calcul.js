@@ -1,6 +1,6 @@
 // Analyse d'un tracé : pour chaque morceau, l'heure de passage et les conditions rencontrées
-import { distKm, cap, diff, soleil, decale, RAD, longueurKm } from './util.js?v=18';
-import { passageSur, courantPassage } from './courant.js?v=18';
+import { distKm, cap, diff, soleil, decale, RAD, longueurKm } from './util.js?v=19';
+import { passageSur, courantPassage } from './courant.js?v=19';
 
 // Conditions à une heure donnée (index dans la journée), pour un cap donné
 export function conditions(met, mar, h, capH, lim, lieu, G) {
@@ -95,7 +95,10 @@ export function meilleur(pts, met, mar, lim, G, sensLibre = true, hFixe = null) 
   sens.forEach((s, k) => {
     for (let h = hFixe ?? 7; h <= (hFixe ?? 20); h += 0.5) {
       const e = evalue(s, h, met, mar, lim, G);
-      if (e && e.hFin <= 21 && deJour(met, s[0], h) && deJour(met, s[0], e.hFin)) opts.push({ ...e, inverse: k === 1 });
+      if (!e || e.hFin > 21 || !deJour(met, s[0], h) || !deJour(met, s[0], e.hFin)) continue;
+      // Retour moins d'une demi-heure avant le coucher du soleil : possible, mais sans marge en cas de retard
+      const tard = soleil(met.t0 + (e.hFin + 0.5) * 36e5, s[0][0], s[0][1]).alt < -0.83 ? 0.4 : 0;
+      opts.push({ ...e, p: e.p + tard, inverse: k === 1 });
     }
   });
   return opts.sort((x, y) => x.p - y.p);
