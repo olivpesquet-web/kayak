@@ -1,18 +1,18 @@
 /* global L */
 // Version des fichiers (?v=N) : à changer partout en même temps (index.html et tous les imports). Un nouveau fichier js s'ajoute aussi à la liste MODULES de index.html.
-import { distKm, cap, card, cardDe, longueurKm, fmt, esc, load, save, ymd, pad, hhmm, decale, soleil } from './util.js?v=17';
-import { vent, mer, extremes, NOMS, marnageVives } from './meteo.js?v=17';
-import { COURANT, courantPassage, decritPassage } from './courant.js?v=17';
-import { cote, tempsVoiture } from './osm.js?v=17';
-import { chercheur, resumeOption } from './options.js?v=17';
-import { grille, grilleTuiles, propositions, trajet } from './route.js?v=17';
-import { zoneMer } from './tuiles.js?v=17';
-import { goulets } from './goulets.js?v=17';
-import { evalue, meilleur, conditions, niveau, deJour, NIV, COUL, PAUSE } from './analyse.js?v=17';
+import { distKm, cap, card, cardDe, longueurKm, fmt, esc, load, save, ymd, pad, hhmm, decale, soleil } from './util.js?v=18';
+import { vent, mer, extremes, NOMS, marnageVives } from './meteo.js?v=18';
+import { COURANT, courantPassage, decritPassage } from './courant.js?v=18';
+import { cote, tempsVoiture } from './osm.js?v=18';
+import { chercheur, resumeOption } from './options.js?v=18';
+import { grille, grilleTuiles, propositions, trajet } from './route.js?v=18';
+import { zoneMer } from './tuiles.js?v=18';
+import { goulets } from './goulets.js?v=18';
+import { evalue, meilleur, conditions, niveau, deJour, NIV, COUL, PAUSE } from './calcul.js?v=18';
 const suivi = t => { $('etat').textContent = t; };
-import { editeur } from './editeur.js?v=17';
-import { boussole } from './boussole.js?v=17';
-import { versGPX, envoyer } from './gpx.js?v=17';
+import { editeur } from './editeur.js?v=18';
+import { boussole } from './boussole.js?v=18';
+import { versGPX, envoyer } from './gpx.js?v=18';
 
 const $ = id => document.getElementById(id);
 const DEF = {

@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=17">
+<link rel="stylesheet" href="style.css?v=18">
 <script>
   // Si quelque chose bloque, on l'affiche en haut de la page au lieu de rester muet
   window.__erreur = function (m) {
@@ -23,7 +23,7 @@
     b.textContent = 'Erreur : ' + m + ' — fais une capture d\'écran pour Claude, puis recharge la page.';
   };
   // Fichiers de l'appli (à tenir à jour si on en ajoute un) : si l'un ne se charge pas, on dit lequel
-  var MODULES = ['main', 'util', 'meteo', 'courant', 'osm', 'options', 'route', 'tuiles', 'goulets', 'analyse', 'editeur', 'boussole', 'gpx', 'beaux', 'vendor/vt'];
+  var MODULES = ['main', 'util', 'meteo', 'courant', 'osm', 'options', 'route', 'tuiles', 'goulets', 'calcul', 'editeur', 'boussole', 'gpx', 'beaux', 'vendor/vt'];
   function diagnostic(v) {
     window.__diag = true; var ko = [];
     Promise.all(MODULES.map(function (m) {
@@ -187,7 +187,7 @@
 </main>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script type="module" src="js/main.js?v=17"></script>
+<script type="module" src="js/main.js?v=18"></script>
 <script nomodule>window.__erreur('ce navigateur est trop ancien pour l\'application. Mets à jour ton téléphone ou essaie Chrome.');</script>
 <script>setTimeout(function () { if (!window.__pret && !window.__diag && !document.getElementById('bug')) window.__erreur('l\'application ne s\'est pas lancée'); }, 8000);</script>
 </body>

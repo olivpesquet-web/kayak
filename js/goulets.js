@@ -7,9 +7,9 @@
 //   - profondeur : inconnue (pas de bathymétrie gratuite accessible), estimée d'après la largeur ;
 //   - calage : Pont Lorois (ria d'Étel), environ 7 à 8 nœuds par grande marée d'après le SHOM.
 // C'est un ordre de grandeur : l'appli affiche « estimé » et on peut corriger la valeur.
-import { zoneMer } from './tuiles.js?v=17';
-import { grilleTuiles } from './route.js?v=17';
-import { distKm, cap, decale } from './util.js?v=17';
+import { zoneMer } from './tuiles.js?v=18';
+import { grilleTuiles } from './route.js?v=18';
+import { distKm, cap, decale } from './util.js?v=18';
 
 const T = 44712, NOEUD = 0.5144;     // période de la marée (s), 1 nœud en m/s
 const REMPLI = 0.75;                 // part du bassin réellement couverte (vasières découvertes à marée basse)

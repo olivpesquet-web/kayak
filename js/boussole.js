@@ -2,7 +2,7 @@
 // - vent : flèche qui arrive du côté d'où il souffle, avec sa force et ses rafales (nœuds) ;
 // - état de mer : flèche épaisse qui arrive du côté d'où viennent les vagues, avec leur hauteur ;
 // - courant : flèche bleue qui traverse le centre vers où il porte, avec sa vitesse (nœuds).
-import { fmt } from './util.js?v=17';
+import { fmt } from './util.js?v=18';
 
 const RAD = Math.PI / 180;
 const pt = (deg, r) => [Math.sin(deg * RAD) * r, -Math.cos(deg * RAD) * r];

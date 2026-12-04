@@ -2,7 +2,7 @@
 // Principe : on découpe la zone en petites cases, on repère la terre et la mer grâce au trait de côte
 // (dans OpenStreetMap, la terre est toujours à gauche du trait), puis on cherche le chemin
 // qui reste à bonne distance du bord : ni trop près (rochers, déferlantes), ni trop au large.
-import { projection, simplifie, longueurKm, distKm, cap, cardL } from './util.js?v=17';
+import { projection, simplifie, longueurKm, distKm, cap, cardL } from './util.js?v=18';
 
 export function grille(ways, centre, demiM) {
   const P = projection(centre);

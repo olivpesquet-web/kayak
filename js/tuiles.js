@@ -1,6 +1,6 @@
 // Contour de la mer, îles, plages et rochers lus dans les tuiles vectorielles OpenFreeMap
 // (données OpenStreetMap déjà découpées, servies vite et sans file d'attente).
-import { VectorTile, Pbf } from './vendor/vt.js?v=17';
+import { VectorTile, Pbf } from './vendor/vt.js?v=18';
 
 const Z = 13; // une tuile ≈ 3 km de côté en France : bon compromis entre précision et poids
 let gabarit = null;
