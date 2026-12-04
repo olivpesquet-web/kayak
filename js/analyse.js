@@ -1,6 +1,6 @@
 // Analyse d'un tracé : pour chaque morceau, l'heure de passage et les conditions rencontrées
-import { distKm, cap, diff, soleil, decale, RAD, longueurKm } from './util.js';
-import { passageSur, courantPassage } from './courant.js';
+import { distKm, cap, diff, soleil, decale, RAD, longueurKm } from './util.js?v=16';
+import { passageSur, courantPassage } from './courant.js?v=16';
 
 // Conditions à une heure donnée (index dans la journée), pour un cap donné
 export function conditions(met, mar, h, capH, lim, lieu, G) {

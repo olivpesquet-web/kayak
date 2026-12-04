@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="style.css?v=16">
 <script>
   // Si quelque chose bloque, on l'affiche en haut de la page au lieu de rester muet
   window.__erreur = function (m) {
@@ -18,6 +18,8 @@
     if (!b) { b = document.createElement('p'); b.id = 'bug'; b.setAttribute('role', 'alert');
       b.style.cssText = 'margin:0;padding:10px 14px;background:#b3261e;color:#fff;font:600 15px system-ui,sans-serif';
       (document.body || document.documentElement).prepend(b); }
+    if (b.dataset.m) return; // on garde la première erreur, c'est la vraie cause
+    b.dataset.m = m;
     b.textContent = 'Erreur : ' + m + ' — fais une capture d\'écran pour Claude, puis recharge la page.';
   };
   window.addEventListener('error', function (e) {
@@ -169,8 +171,8 @@
 </main>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script type="module" src="js/main.js?v=15"></script>
+<script type="module" src="js/main.js?v=16"></script>
 <script nomodule>window.__erreur('ce navigateur est trop ancien pour l\'application. Mets à jour ton téléphone ou essaie Chrome.');</script>
-<script>setTimeout(function () { if (!window.__pret) window.__erreur('l\'application ne s\'est pas lancée'); }, 8000);</script>
+<script>setTimeout(function () { if (!window.__pret && !document.getElementById('bug')) window.__erreur('l\'application ne s\'est pas lancée'); }, 8000);</script>
 </body>
 </html>

@@ -1,17 +1,18 @@
 /* global L */
-import { distKm, cap, card, cardDe, longueurKm, fmt, esc, load, save, ymd, pad, hhmm, decale, soleil } from './util.js';
-import { vent, mer, extremes, NOMS, marnageVives } from './meteo.js';
-import { COURANT, courantPassage, decritPassage } from './courant.js';
-import { cote, tempsVoiture } from './osm.js';
-import { chercheur, resumeOption } from './options.js';
-import { grille, grilleTuiles, propositions, trajet } from './route.js';
-import { zoneMer } from './tuiles.js';
-import { goulets } from './goulets.js';
-import { evalue, meilleur, conditions, niveau, deJour, NIV, COUL, PAUSE } from './analyse.js';
+// Version des fichiers (?v=N) : à changer partout en même temps (index.html et tous les imports), sinon le navigateur peut mélanger ancienne et nouvelle version.
+import { distKm, cap, card, cardDe, longueurKm, fmt, esc, load, save, ymd, pad, hhmm, decale, soleil } from './util.js?v=16';
+import { vent, mer, extremes, NOMS, marnageVives } from './meteo.js?v=16';
+import { COURANT, courantPassage, decritPassage } from './courant.js?v=16';
+import { cote, tempsVoiture } from './osm.js?v=16';
+import { chercheur, resumeOption } from './options.js?v=16';
+import { grille, grilleTuiles, propositions, trajet } from './route.js?v=16';
+import { zoneMer } from './tuiles.js?v=16';
+import { goulets } from './goulets.js?v=16';
+import { evalue, meilleur, conditions, niveau, deJour, NIV, COUL, PAUSE } from './analyse.js?v=16';
 const suivi = t => { $('etat').textContent = t; };
-import { editeur } from './editeur.js';
-import { boussole } from './boussole.js';
-import { versGPX, envoyer } from './gpx.js';
+import { editeur } from './editeur.js?v=16';
+import { boussole } from './boussole.js?v=16';
+import { versGPX, envoyer } from './gpx.js?v=16';
 
 const $ = id => document.getElementById(id);
 const DEF = {

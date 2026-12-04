@@ -1,5 +1,5 @@
 // Fichier GPX : un « parcours » lisible par Garmin Connect et la Fenix 5
-import { esc } from './util.js';
+import { esc } from './util.js?v=16';
 
 export function versGPX(nom, pts, pauses = []) {
   const n = esc(nom);
