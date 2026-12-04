@@ -1,5 +1,5 @@
 // Données OpenStreetMap (trait de côte, mises à l'eau, parkings) et temps de trajet en voiture
-import { distKm } from './util.js?v=16';
+import { distKm } from './util.js?v=17';
 
 const SERVEURS = [
   'https://overpass-api.de/api/interpreter',

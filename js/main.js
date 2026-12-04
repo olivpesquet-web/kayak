@@ -1,18 +1,18 @@
 /* global L */
-// Version des fichiers (?v=N) : à changer partout en même temps (index.html et tous les imports), sinon le navigateur peut mélanger ancienne et nouvelle version.
-import { distKm, cap, card, cardDe, longueurKm, fmt, esc, load, save, ymd, pad, hhmm, decale, soleil } from './util.js?v=16';
-import { vent, mer, extremes, NOMS, marnageVives } from './meteo.js?v=16';
-import { COURANT, courantPassage, decritPassage } from './courant.js?v=16';
-import { cote, tempsVoiture } from './osm.js?v=16';
-import { chercheur, resumeOption } from './options.js?v=16';
-import { grille, grilleTuiles, propositions, trajet } from './route.js?v=16';
-import { zoneMer } from './tuiles.js?v=16';
-import { goulets } from './goulets.js?v=16';
-import { evalue, meilleur, conditions, niveau, deJour, NIV, COUL, PAUSE } from './analyse.js?v=16';
+// Version des fichiers (?v=N) : à changer partout en même temps (index.html et tous les imports). Un nouveau fichier js s'ajoute aussi à la liste MODULES de index.html.
+import { distKm, cap, card, cardDe, longueurKm, fmt, esc, load, save, ymd, pad, hhmm, decale, soleil } from './util.js?v=17';
+import { vent, mer, extremes, NOMS, marnageVives } from './meteo.js?v=17';
+import { COURANT, courantPassage, decritPassage } from './courant.js?v=17';
+import { cote, tempsVoiture } from './osm.js?v=17';
+import { chercheur, resumeOption } from './options.js?v=17';
+import { grille, grilleTuiles, propositions, trajet } from './route.js?v=17';
+import { zoneMer } from './tuiles.js?v=17';
+import { goulets } from './goulets.js?v=17';
+import { evalue, meilleur, conditions, niveau, deJour, NIV, COUL, PAUSE } from './analyse.js?v=17';
 const suivi = t => { $('etat').textContent = t; };
-import { editeur } from './editeur.js?v=16';
-import { boussole } from './boussole.js?v=16';
-import { versGPX, envoyer } from './gpx.js?v=16';
+import { editeur } from './editeur.js?v=17';
+import { boussole } from './boussole.js?v=17';
+import { versGPX, envoyer } from './gpx.js?v=17';
 
 const $ = id => document.getElementById(id);
 const DEF = {
@@ -777,4 +777,4 @@ function liens() {
 montreLim(); $('kmBox').hidden = S.mode === 'ab'; dessinePoints(); peintRayon(); peintBase(); liens(); listePass(); dessinePassages();
 majAR();
 if (S.trace && S.trace.length > 1) { ed.set(S.trace); $('outils').hidden = false; dessineTrace(); chargeEtAnalyse(); }
-window.__pret = true;
+window.__pret = true; sessionStorage.removeItem('kayak.relance');

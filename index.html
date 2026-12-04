@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=16">
+<link rel="stylesheet" href="style.css?v=17">
 <script>
   // Si quelque chose bloque, on l'affiche en haut de la page au lieu de rester muet
   window.__erreur = function (m) {
@@ -22,8 +22,24 @@
     b.dataset.m = m;
     b.textContent = 'Erreur : ' + m + ' — fais une capture d\'écran pour Claude, puis recharge la page.';
   };
+  // Fichiers de l'appli (à tenir à jour si on en ajoute un) : si l'un ne se charge pas, on dit lequel
+  var MODULES = ['main', 'util', 'meteo', 'courant', 'osm', 'options', 'route', 'tuiles', 'goulets', 'analyse', 'editeur', 'boussole', 'gpx', 'beaux', 'vendor/vt'];
+  function diagnostic(v) {
+    window.__diag = true; var ko = [];
+    Promise.all(MODULES.map(function (m) {
+      // cache: 'reload' redemande chaque fichier au serveur et remplace une éventuelle copie abîmée
+      return fetch('js/' + m + '.js?v=' + v, { cache: 'reload' }).then(function (r) {
+        if (!r.ok) ko.push(m + '.js (erreur ' + r.status + ')');
+      }, function () { ko.push(m + '.js (bloqué : réseau ou bloqueur de publicités)'); });
+    })).then(function () {
+      // Tout répond maintenant : c'était un raté passager, on relance une fois tout seul
+      if (!ko.length && !sessionStorage.getItem('kayak.relance')) { sessionStorage.setItem('kayak.relance', '1'); location.reload(); return; }
+      window.__erreur(ko.length ? 'fichier non chargé : ' + ko.join(', ') : 'l\'appli n\'a pas pu se charger (version ' + v + ')');
+    });
+  }
   window.addEventListener('error', function (e) {
     var g = e.target && e.target.tagName; if (g === 'IMG') return; // une tuile de carte manquante n'est pas grave
+    if (g === 'SCRIPT' && e.target.type === 'module') { diagnostic((/v=(\d+)/.exec(e.target.src) || [])[1] || ''); return; }
     var t = (g === 'SCRIPT' || g === 'LINK') && (e.target.src || e.target.href);
     window.__erreur(t ? 'fichier non chargé (' + t.split('/').pop() + ')' : (e.message || 'inconnue') + (e.lineno ? ' (ligne ' + e.lineno + ')' : ''));
   }, true);
@@ -171,8 +187,8 @@
 </main>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script type="module" src="js/main.js?v=16"></script>
+<script type="module" src="js/main.js?v=17"></script>
 <script nomodule>window.__erreur('ce navigateur est trop ancien pour l\'application. Mets à jour ton téléphone ou essaie Chrome.');</script>
-<script>setTimeout(function () { if (!window.__pret && !document.getElementById('bug')) window.__erreur('l\'application ne s\'est pas lancée'); }, 8000);</script>
+<script>setTimeout(function () { if (!window.__pret && !window.__diag && !document.getElementById('bug')) window.__erreur('l\'application ne s\'est pas lancée'); }, 8000);</script>
 </body>
 </html>

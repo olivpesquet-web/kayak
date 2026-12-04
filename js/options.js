@@ -3,15 +3,15 @@
 // 2. Pré-tri rapide : météo du jour sur chaque point (vent, vagues, abri), potentiel de beauté, temps de route.
 // 3. Zone par zone, dans l'ordre : mise à l'eau (plage ou bord de l'eau avec parking proche), itinéraires,
 //    meilleure heure, beauté du parcours. On garde la meilleure option de chaque zone, zones éloignées entre elles.
-import { distKm, cap, decale, longueurKm } from './util.js?v=16';
-import { zoneMer, parkings } from './tuiles.js?v=16';
-import { grilleTuiles, propositions, trajet, accroche } from './route.js?v=16';
-import { vent, mer, marnageVives } from './meteo.js?v=16';
-import { tempsVoiture } from './osm.js?v=16';
-import { goulets } from './goulets.js?v=16';
-import { COURANT } from './courant.js?v=16';
-import { evalue, meilleur, conditions, deJour } from './analyse.js?v=16';
-import { COINS } from './beaux.js?v=16';
+import { distKm, cap, decale, longueurKm } from './util.js?v=17';
+import { zoneMer, parkings } from './tuiles.js?v=17';
+import { grilleTuiles, propositions, trajet, accroche } from './route.js?v=17';
+import { vent, mer, marnageVives } from './meteo.js?v=17';
+import { tempsVoiture } from './osm.js?v=17';
+import { goulets } from './goulets.js?v=17';
+import { COURANT } from './courant.js?v=17';
+import { evalue, meilleur, conditions, deJour } from './analyse.js?v=17';
+import { COINS } from './beaux.js?v=17';
 
 const RAYON = { 20: 18, 40: 38, 60: 60 };   // km à vol d'oiseau couverts selon le temps de route
 const pause = () => new Promise(r => setTimeout(r, 20));
